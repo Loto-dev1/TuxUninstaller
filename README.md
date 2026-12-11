@@ -1,3 +1,12 @@
+<p align="center">
+  <a href="https://github.com/Loto-dev1/TuxUninstaller/releases/download/v2.0.0-beta.1/TuxUninstaller-2.0.0-x86_64.AppImage">
+    <img src="https://img.shields.io/badge/Download_AppImage-v2.0.0--beta.1-2ea44f?style=for-the-badge&logo=linux&logoColor=white" alt="Download TuxUninstaller AppImage">
+  </a>
+  <a href="https://github.com/Loto-dev1/TuxUninstaller/releases/download/v2.0.0-beta.1/TuxUninstaller-2.0.0-x86_64.AppImage.sha256">
+    <img src="https://img.shields.io/badge/SHA256-Checksum-555555?style=for-the-badge" alt="Download SHA256 Checksum">
+  </a>
+</p>
+
 # TuxUninstaller
 > **Beta Notice & Disclaimer:** TuxUninstaller is currently in **public beta**. While user files are moved to the trash by default and system-critical packages are locked, modifying system packages, autostart entries, or leftover folders always carries a risk of unintended changes. **Use this software at your own risk** – the authors assume no liability for data loss or system issues. Please back up important data before testing.
 A deliberately careful uninstaller for Linux. TuxUninstaller shows what is
