@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TuxUninstaller
+GenericName=Application Uninstaller
+Comment=Safely remove applications, startup entries, extensions and leftover files
+Exec=tuxuninstaller
+Icon=org.tuxuninstaller.TuxUninstaller
+Terminal=false
+Categories=System;PackageManager;
+Keywords=uninstall;remove;cleanup;leftover;cache;updates;autostart;extensions;
+StartupNotify=true

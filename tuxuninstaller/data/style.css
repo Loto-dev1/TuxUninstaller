@@ -1,0 +1,31 @@
+/* TuxUninstaller – small additions on top of libadwaita */
+
+.sidebar-brand {
+  padding: 18px 14px 12px 16px;
+}
+
+.sidebar-title {
+  font-weight: 800;
+  font-size: 1.02rem;
+}
+
+.sidebar-footer {
+  padding: 10px 16px 14px 16px;
+}
+
+.page-toolbar {
+  padding: 12px 18px 4px 18px;
+}
+
+.bottom-bar {
+  padding: 10px 18px;
+  border-top: 1px solid rgba(128, 128, 128, 0.22);
+}
+
+.success {
+  color: #2ec27e;
+}
+
+.error {
+  color: #e01b24;
+}
