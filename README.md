@@ -174,3 +174,7 @@ tuxuninstaller/  original Python/GTK implementation, kept for reference
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Development Note
+
+TuxUninstaller is a personal open-source hobby project built with AI coding assistance and tested on real Linux systems (such as CachyOS and Linux Mint). Because it is currently in public beta, bugs or edge cases may still occur — feel free to open an issue if you spot anything!
