@@ -6,6 +6,7 @@ mod icons;
 mod leftovers;
 mod packages;
 mod settings;
+mod sound;
 mod startup;
 mod ui;
 mod updates;

@@ -65,29 +65,24 @@ impl TuxApp {
             .collect();
         if !selected_targets.is_empty() {
             let selected_size: u64 = selected_targets.iter().map(|target| target.size).sum();
-            action_bar_frame(ui)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            strong_text(
-                                format!(
-                                    "{} selected · {}",
-                                    selected_targets.len(),
-                                    human_size(selected_size)
-                                ),
-                                13.5,
-                            ),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if danger_button(ui, "Clean selected").clicked() {
-                                self.cleanup.selected.clear();
-                                self.request_action(PendingAction::Cleanup(
-                                    selected_targets.clone(),
-                                ));
-                            }
-                        });
+            action_bar_frame(ui).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(strong_text(
+                        format!(
+                            "{} selected · {}",
+                            selected_targets.len(),
+                            human_size(selected_size)
+                        ),
+                        13.5,
+                    ));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if danger_button(ui, "Clean selected").clicked() {
+                            self.cleanup.selected.clear();
+                            self.request_action(PendingAction::Cleanup(selected_targets.clone()));
+                        }
                     });
                 });
+            });
             ui.add_space(10.0);
         }
 
@@ -109,9 +104,7 @@ impl TuxApp {
                 CleanupKind::Command => "drive-harddisk",
                 CleanupKind::UserDir => "folder",
             };
-            let texture = self
-                .icons
-                .texture_first(ui.ctx(), &[icon, "folder"], None);
+            let texture = self.icons.texture_first(ui.ctx(), &[icon, "folder"], None);
             if let Some(value) = cleanup_card(ui, target, checked, texture.as_ref()) {
                 changes.push((target.key.clone(), value));
             }

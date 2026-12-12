@@ -6,8 +6,8 @@ use egui::{Align, Layout, RichText};
 use crate::app::{PendingAction, TuxApp, ACCENT, WARNING};
 use crate::leftovers::{leftover_summary, Leftover};
 use crate::ui::common::{
-    card, danger_button, dim, empty_state, error_banner, loading, note, pill, primary_button,
-    action_bar_frame, check_box, icon_tile, muted, search_box, small, strong_text, subtle_button,
+    action_bar_frame, card, check_box, danger_button, dim, empty_state, error_banner, icon_tile,
+    loading, muted, note, pill, primary_button, search_box, small, strong_text, subtle_button,
     switch, tag,
 };
 use crate::util::human_size;
@@ -130,40 +130,33 @@ impl TuxApp {
 
 fn action_bar(ui: &mut egui::Ui, app: &mut TuxApp, selected: &[Leftover]) {
     let total: u64 = selected.iter().map(|item| item.size).sum();
-    action_bar_frame(ui)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    strong_text(
-                        format!(
-                            "{} selected · {}",
-                            selected.len(),
-                            human_size(total)
-                        ),
-                        13.5,
-                    ),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if app.settings.use_trash {
-                        "Move to trash"
-                    } else {
-                        "Delete permanently"
-                    };
-                    let clicked = if app.settings.use_trash {
-                        primary_button(ui, label).clicked()
-                    } else {
-                        danger_button(ui, label).clicked()
-                    };
-                    if clicked {
-                        app.leftovers.selected.clear();
-                        app.request_action(PendingAction::Leftovers(selected.to_vec()));
-                    }
-                    if subtle_button(ui, "Clear selection").clicked() {
-                        app.leftovers.selected.clear();
-                    }
-                });
+    action_bar_frame(ui).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(strong_text(
+                format!("{} selected · {}", selected.len(), human_size(total)),
+                13.5,
+            ));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if app.settings.use_trash {
+                    "Move to trash"
+                } else {
+                    "Delete permanently"
+                };
+                let clicked = if app.settings.use_trash {
+                    primary_button(ui, label).clicked()
+                } else {
+                    danger_button(ui, label).clicked()
+                };
+                if clicked {
+                    app.leftovers.selected.clear();
+                    app.request_action(PendingAction::Leftovers(selected.to_vec()));
+                }
+                if subtle_button(ui, "Clear selection").clicked() {
+                    app.leftovers.selected.clear();
+                }
             });
         });
+    });
     ui.add_space(10.0);
 }
 
@@ -189,11 +182,7 @@ fn leftover_card(
                     tag(
                         ui,
                         &item.kind,
-                        if item.likely_orphan {
-                            ACCENT
-                        } else {
-                            WARNING
-                        },
+                        if item.likely_orphan { ACCENT } else { WARNING },
                     );
                     if !item.likely_orphan {
                         pill(ui, "May be in use", WARNING);

@@ -328,10 +328,7 @@ fn manual_trash(path: &Path) -> Result<(), String> {
         .to_string_lossy()
         .replace('%', "%25")
         .replace('\n', "%0A");
-    let body = format!(
-        "[Trash Info]\nPath={}\nDeletionDate={}\n",
-        escaped, deleted
-    );
+    let body = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", escaped, deleted);
     if fs::rename(path, &target).is_err() {
         if path.is_dir() {
             copy_dir(path, &target)?;

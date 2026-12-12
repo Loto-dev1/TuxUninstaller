@@ -63,8 +63,7 @@ impl IconCache {
             return None;
         }
         self.budget = self.budget.saturating_sub(1);
-        let texture = resolve_icon(name, base_dir)
-            .and_then(|path| load_texture(ctx, &path));
+        let texture = resolve_icon(name, base_dir).and_then(|path| load_texture(ctx, &path));
         self.entries.insert(key, texture.clone());
         texture
     }
@@ -93,8 +92,11 @@ impl IconCache {
         if let Some(cached) = &self.logo {
             return cached.clone();
         }
-        let texture = decode_png(include_bytes!("../data/org.tuxuninstaller.TuxUninstaller.png"), 96)
-            .map(|image| upload(ctx, "tuxuninstaller-logo", image));
+        let texture = decode_png(
+            include_bytes!("../data/org.tuxuninstaller.TuxUninstaller.png"),
+            96,
+        )
+        .map(|image| upload(ctx, "tuxuninstaller-logo", image));
         self.logo = Some(texture.clone());
         texture
     }
@@ -143,7 +145,8 @@ fn render_svg(bytes: &[u8], size: u32) -> Option<ColorImage> {
     let offset_x = (size as f32 - source.width() * scale) / 2.0;
     let offset_y = (size as f32 - source.height() * scale) / 2.0;
     let mut pixmap = tiny_skia::Pixmap::new(size, size)?;
-    let transform = tiny_skia::Transform::from_translate(offset_x, offset_y).pre_scale(scale, scale);
+    let transform =
+        tiny_skia::Transform::from_translate(offset_x, offset_y).pre_scale(scale, scale);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
     let rgba = pixmap.take();
     let buffer = image::RgbaImage::from_raw(size, size, rgba)?;
@@ -210,8 +213,15 @@ pub fn resolve_icon(name: &str, base_dir: Option<&Path>) -> Option<PathBuf> {
             }
             // Icons live in several category folders. Applications first,
             // then the generic folders used for add-ons, folders and actions.
-            const CATEGORIES: [&str; 7] =
-                ["apps", "mimetypes", "places", "preferences", "legacy", "actions", "status"];
+            const CATEGORIES: [&str; 7] = [
+                "apps",
+                "mimetypes",
+                "places",
+                "preferences",
+                "legacy",
+                "actions",
+                "status",
+            ];
             // freedesktop layout: hicolor/128x128/apps/name.png
             for size in size_dirs {
                 for category in CATEGORIES {

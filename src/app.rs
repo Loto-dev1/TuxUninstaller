@@ -14,17 +14,20 @@ use crate::detect::{environment, pm_label};
 use crate::extensions::{remove_extension, set_extension_enabled, ExtensionEntry};
 use crate::icons::IconCache;
 use crate::leftovers::{delete_leftovers, Leftover};
-use crate::packages::{scan_applications, uninstall_cleanup_paths, uninstall_application_with, uninstall_preview, AppEntry, ScanResult, Source};
+use crate::packages::{
+    scan_applications, uninstall_application_with, uninstall_cleanup_paths, uninstall_preview,
+    AppEntry, ScanResult, Source,
+};
 use crate::settings::{add_history, clear_history, load_history, HistoryEntry, Settings};
 use crate::startup::{
-    delete_autostart, list_startup_entries, set_autostart_enabled, set_service_enabled, StartupEntry,
-    StartupKind,
+    delete_autostart, list_startup_entries, set_autostart_enabled, set_service_enabled,
+    StartupEntry, StartupKind,
 };
-use crate::updates::{check_updates, update_all, UpdateEntry, UpdateResult};
 use crate::ui::common::{
     accent_text, destructive_confirm_button, icon_tile, muted, page_background, primary_button,
     semibold, strong_text, subtle_button,
 };
+use crate::updates::{check_updates, update_all, UpdateEntry, UpdateResult};
 use crate::util::{ensure_dir, euid, has, human_size, open_path};
 /// A warm copper accent, used for selection and state rather than for every
 /// button. It reads well on both paper-white and charcoal surfaces.
@@ -170,6 +173,34 @@ pub struct AppListState {
     pub expanded: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StartupFilter {
+    #[default]
+    All,
+    Enabled,
+    Disabled,
+}
+
+impl StartupFilter {
+    pub const ALL: [Self; 3] = [Self::All, Self::Enabled, Self::Disabled];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Enabled => "Active",
+            Self::Disabled => "Disabled",
+        }
+    }
+
+    pub fn matches(self, enabled: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Enabled => enabled,
+            Self::Disabled => !enabled,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct StartupState {
     pub items: Vec<StartupEntry>,
@@ -177,6 +208,7 @@ pub struct StartupState {
     pub loaded: bool,
     pub error: Option<String>,
     pub query: String,
+    pub filter: StartupFilter,
 }
 
 #[derive(Default)]
@@ -767,9 +799,9 @@ impl TuxApp {
             },
             Msg::Leftovers(result) => match result {
                 Ok(items) => {
-                    self.leftovers.selected.retain(|key| {
-                        items.iter().any(|item| &item.key == key)
-                    });
+                    self.leftovers
+                        .selected
+                        .retain(|key| items.iter().any(|item| &item.key == key));
                     self.leftovers.items = items;
                     self.leftovers.error = None;
                     self.leftovers.loaded = true;
@@ -849,23 +881,19 @@ impl TuxApp {
         visuals.window_fill = Color32::WHITE;
         visuals.extreme_bg_color = Color32::from_rgb(239, 235, 228);
         visuals.faint_bg_color = Color32::from_rgb(241, 237, 231);
-        visuals.widgets.noninteractive.fg_stroke =
-            Stroke::new(1.0, Color32::from_rgb(35, 33, 30));
-        visuals.widgets.inactive.fg_stroke =
-            Stroke::new(1.0, Color32::from_rgb(74, 70, 64));
+        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(35, 33, 30));
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(74, 70, 64));
         visuals.widgets.inactive.weak_bg_fill = Color32::WHITE;
-        visuals.widgets.inactive.bg_stroke =
-            Stroke::new(1.0, Color32::from_rgb(221, 216, 207));
-        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(250, 248, 244);
-        visuals.widgets.hovered.bg_stroke =
-            Stroke::new(1.0, Color32::from_rgb(201, 195, 184));
-        visuals.widgets.hovered.fg_stroke =
-            Stroke::new(1.0, Color32::from_rgb(26, 25, 22));
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(221, 216, 207));
+        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(246, 242, 234);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(246, 242, 234);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(197, 189, 176));
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, Color32::from_rgb(26, 25, 22));
+        visuals.widgets.hovered.expansion = 0.5;
         visuals.widgets.active.weak_bg_fill = ACCENT;
         visuals.widgets.active.bg_fill = ACCENT;
         visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-        visuals.widgets.active.fg_stroke =
-            Stroke::new(1.0, Color32::from_rgb(35, 33, 30));
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::from_rgb(35, 33, 30));
         visuals.window_stroke = Stroke::new(1.0, Color32::from_rgb(216, 211, 202));
         visuals.selection.bg_fill = ACCENT.gamma_multiply(0.24);
         visuals.selection.stroke = Stroke::new(1.0, ACCENT);
@@ -893,14 +921,14 @@ impl TuxApp {
         ctx.set_visuals_of(theme, visuals);
 
         let mut style = (*ctx.style_of(theme)).clone();
+        style.animation_time = 0.14;
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
         style.spacing.interact_size = egui::vec2(40.0, 32.0);
         style.spacing.window_margin = Margin::same(16);
-        style.text_styles.insert(
-            egui::TextStyle::Heading,
-            FontId::new(21.0, semibold()),
-        );
+        style
+            .text_styles
+            .insert(egui::TextStyle::Heading, FontId::new(21.0, semibold()));
         style.text_styles.insert(
             egui::TextStyle::Body,
             FontId::new(13.5, egui::FontFamily::Proportional),
@@ -971,12 +999,7 @@ impl TuxApp {
                 }
                 ui.add_space(18.0);
                 nav_group(ui, "MAINTAIN");
-                for page in [
-                    Page::Cleanup,
-                    Page::Updates,
-                    Page::History,
-                    Page::Settings,
-                ] {
+                for page in [Page::Cleanup, Page::Updates, Page::History, Page::Settings] {
                     if self.nav_item(ui, page) {
                         self.navigate(page);
                     }
@@ -985,8 +1008,8 @@ impl TuxApp {
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
-                        let (rect, _) = ui
-                            .allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                         ui.painter().circle_filled(rect.center(), 3.5, SUCCESS);
                         ui.label(
                             RichText::new("Runs locally. No telemetry.")
@@ -997,8 +1020,8 @@ impl TuxApp {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(format!("Privileges · {}", self.privilege_summary))
-                        .size(10.5)
-                        .color(muted(ui)),
+                            .size(10.5)
+                            .color(muted(ui)),
                     );
                     ui.add_space(8.0);
                     ui.separator();
@@ -1011,10 +1034,8 @@ impl TuxApp {
     fn nav_item(&mut self, ui: &mut egui::Ui, page: Page) -> bool {
         let selected = self.page == page;
         let dark = ui.visuals().dark_mode;
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 34.0),
-            egui::Sense::click(),
-        );
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::click());
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if selected || response.hovered() {
             let fill = if selected {
@@ -1031,8 +1052,7 @@ impl TuxApp {
                 rect.left_top() + egui::vec2(0.0, 8.5),
                 egui::vec2(3.0, 17.0),
             );
-            ui.painter()
-                .rect_filled(bar, CornerRadius::same(2), ACCENT);
+            ui.painter().rect_filled(bar, CornerRadius::same(2), ACCENT);
         }
         let color = if selected {
             accent_text(ui)
@@ -1041,13 +1061,18 @@ impl TuxApp {
         } else {
             ui.visuals().text_color()
         };
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 22.0, rect.center().y),
+            egui::vec2(16.0, 16.0),
+        );
+        crate::ui::nav_icons::paint(ui.painter(), page, icon_rect, color);
         let font = if selected {
             FontId::new(12.8, semibold())
         } else {
             FontId::new(12.8, egui::FontFamily::Proportional)
         };
         ui.painter().text(
-            egui::pos2(rect.left() + 15.0, rect.center().y),
+            egui::pos2(rect.left() + 39.0, rect.center().y),
             Align2::LEFT_CENTER,
             page.title(),
             font,
@@ -1097,11 +1122,7 @@ impl TuxApp {
                             }
                             if self.busy > 0 {
                                 ui.spinner();
-                                ui.label(
-                                    RichText::new("Working...")
-                                        .size(11.0)
-                                        .color(muted(ui)),
-                                );
+                                ui.label(RichText::new("Working...").size(11.0).color(muted(ui)));
                             }
                         });
                     });
@@ -1165,10 +1186,8 @@ impl TuxApp {
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let (rect, _) = ui.allocate_exact_size(
-                                egui::vec2(8.0, 8.0),
-                                egui::Sense::hover(),
-                            );
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                             ui.painter().circle_filled(rect.center(), 4.0, dot);
                             ui.add_space(2.0);
                             ui.label(RichText::new(text).size(12.5));
@@ -1217,31 +1236,33 @@ impl TuxApp {
             } => {
                 let mut confirmed = false;
                 let mut cancelled = false;
-                egui::Modal::new(egui::Id::unique("confirm")).frame(frame).show(ctx, |ui| {
-                    ui.set_width(460.0);
-                    ui.label(strong_text(title.as_str(), 18.0));
-                    ui.add_space(7.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("confirm_body")
-                        .max_height(360.0)
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(body.as_str()).size(13.0));
+                egui::Modal::new(egui::Id::unique("confirm"))
+                    .frame(frame)
+                    .show(ctx, |ui| {
+                        ui.set_width(460.0);
+                        ui.label(strong_text(title.as_str(), 18.0));
+                        ui.add_space(7.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("confirm_body")
+                            .max_height(360.0)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(body.as_str()).size(13.0));
+                            });
+                        ui.add_space(18.0);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let clicked = if destructive {
+                                destructive_confirm_button(ui, &confirm).clicked()
+                            } else {
+                                primary_button(ui, &confirm).clicked()
+                            };
+                            if clicked {
+                                confirmed = true;
+                            }
+                            if subtle_button(ui, "Cancel").clicked() {
+                                cancelled = true;
+                            }
                         });
-                    ui.add_space(18.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let clicked = if destructive {
-                            destructive_confirm_button(ui, &confirm).clicked()
-                        } else {
-                            primary_button(ui, &confirm).clicked()
-                        };
-                        if clicked {
-                            confirmed = true;
-                        }
-                        if subtle_button(ui, "Cancel").clicked() {
-                            cancelled = true;
-                        }
                     });
-                });
                 if confirmed {
                     self.begin_action(action);
                 } else if !cancelled {
@@ -1309,22 +1330,24 @@ impl TuxApp {
             }
             Dialog::Info { title, body } => {
                 let mut close = false;
-                egui::Modal::new(egui::Id::unique("info")).frame(frame).show(ctx, |ui| {
-                    ui.set_width(540.0);
-                    ui.label(strong_text(title.as_str(), 18.0));
-                    ui.add_space(9.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(body.as_str()).size(13.0).monospace());
+                egui::Modal::new(egui::Id::unique("info"))
+                    .frame(frame)
+                    .show(ctx, |ui| {
+                        ui.set_width(540.0);
+                        ui.label(strong_text(title.as_str(), 18.0));
+                        ui.add_space(9.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(320.0)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(body.as_str()).size(13.0).monospace());
+                            });
+                        ui.add_space(14.0);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if primary_button(ui, "Close").clicked() {
+                                close = true;
+                            }
                         });
-                    ui.add_space(14.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if primary_button(ui, "Close").clicked() {
-                            close = true;
-                        }
                     });
-                });
                 if !close {
                     self.dialog = Some(Dialog::Info { title, body });
                 }
@@ -1367,17 +1390,17 @@ impl eframe::App for TuxApp {
                     scroll = scroll.vertical_scroll_offset(0.0);
                 }
                 scroll.show(ui, |ui| {
-                        centered_content(ui, 1080.0, |ui| match self.page {
-                            Page::Applications => self.ui_applications(ui),
-                            Page::Startup => self.ui_startup(ui),
-                            Page::Extensions => self.ui_extensions(ui),
-                            Page::Leftovers => self.ui_leftovers(ui),
-                            Page::Cleanup => self.ui_cleanup(ui),
-                            Page::Updates => self.ui_updates(ui),
-                            Page::History => self.ui_history(ui),
-                            Page::Settings => self.ui_settings(ui),
-                        });
+                    centered_content(ui, 1080.0, |ui| match self.page {
+                        Page::Applications => self.ui_applications(ui),
+                        Page::Startup => self.ui_startup(ui),
+                        Page::Extensions => self.ui_extensions(ui),
+                        Page::Leftovers => self.ui_leftovers(ui),
+                        Page::Cleanup => self.ui_cleanup(ui),
+                        Page::Updates => self.ui_updates(ui),
+                        Page::History => self.ui_history(ui),
+                        Page::Settings => self.ui_settings(ui),
                     });
+                });
             });
         self.show_dialog(&ctx);
         self.toast_overlay(&ctx);
@@ -1436,7 +1459,10 @@ fn pretty_user_path(path: &Path) -> String {
 }
 
 fn first_line(text: &str) -> String {
-    let line = text.lines().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let line = text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
     let mut shortened: String = line.chars().take(120).collect();
     if line.chars().count() > 120 {
         shortened.push_str("...");
@@ -1453,6 +1479,9 @@ fn execute_action(
         PendingAction::Uninstall(app) => {
             let name = app.name.clone();
             let result = uninstall_application_with(&app, password, settings.use_trash);
+            if result.is_ok() && settings.delete_sound {
+                crate::sound::play_delete_sound();
+            }
             let (success, detail) = match &result {
                 Ok(detail) => (true, detail.clone()),
                 Err(detail) => (false, detail.clone()),

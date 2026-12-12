@@ -13,7 +13,12 @@ use crate::ui::common::{
 impl TuxApp {
     pub(crate) fn ui_extensions(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            search_box(ui, &mut self.extensions.query, "Search extensions...", 320.0);
+            search_box(
+                ui,
+                &mut self.extensions.query,
+                "Search extensions...",
+                320.0,
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 dim(ui, format!("{} extensions", self.extensions.items.len()));
             });
@@ -60,7 +65,12 @@ impl TuxApp {
                     "GNOME Shell extensions and editor extensions are detected automatically.",
                 );
             } else {
-                empty_state(ui, self.icons.logo(ui.ctx()).as_ref(), "No matches", "Try a different search term.");
+                empty_state(
+                    ui,
+                    self.icons.logo(ui.ctx()).as_ref(),
+                    "No matches",
+                    "Try a different search term.",
+                );
             }
             return;
         }
@@ -82,13 +92,20 @@ impl TuxApp {
             } else {
                 self.icons.texture_first(
                     ui.ctx(),
-                    &[entry.icon.as_str(), "text-editor", "application-x-executable"],
+                    &[
+                        entry.icon.as_str(),
+                        "text-editor",
+                        "application-x-executable",
+                    ],
                     None,
                 )
             };
             let (toggle, remove) = extension_card(ui, entry, texture.as_ref());
             if toggle {
-                pending = Some(PendingAction::ExtensionToggle(entry.clone(), !entry.enabled));
+                pending = Some(PendingAction::ExtensionToggle(
+                    entry.clone(),
+                    !entry.enabled,
+                ));
             }
             if remove {
                 pending = Some(PendingAction::ExtensionRemove(entry.clone()));

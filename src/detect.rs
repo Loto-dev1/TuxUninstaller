@@ -66,7 +66,11 @@ fn parse_os_release() -> Vec<(String, String)> {
             };
             values.push((
                 key.trim().to_string(),
-                value.trim().trim_matches('"').trim_matches('\'').to_string(),
+                value
+                    .trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .to_string(),
             ));
         }
         break;

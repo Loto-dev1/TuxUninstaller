@@ -18,21 +18,12 @@ struct RowAction {
 impl TuxApp {
     pub(crate) fn ui_applications(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            search_box(
-                ui,
-                &mut self.apps.query,
-                "Search applications...",
-                320.0,
-            );
+            search_box(ui, &mut self.apps.query, "Search applications...", 320.0);
             egui::ComboBox::from_id_salt("source_filter")
                 .selected_text(self.apps.source.label())
                 .show_ui(ui, |ui| {
                     for filter in SourceFilter::ALL {
-                        ui.selectable_value(
-                            &mut self.apps.source,
-                            filter,
-                            filter.label(),
-                        );
+                        ui.selectable_value(&mut self.apps.source, filter, filter.label());
                     }
                 });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -204,10 +195,7 @@ fn application_card(
                     small(ui, details.join("  ·  "));
                 }
                 if app.protected && !app.protected_reason.is_empty() {
-                    small(
-                        ui,
-                        format!("Protected: {}", app.protected_reason),
-                    );
+                    small(ui, format!("Protected: {}", app.protected_reason));
                 }
             });
             let actions_width = 190.0;
@@ -216,18 +204,18 @@ fn application_card(
                 egui::vec2(actions_width, 34.0),
                 Layout::right_to_left(Align::Center),
                 |ui| {
-                if app.protected {
-                    ui.label(
-                        RichText::new("Not removable")
-                            .size(11.5)
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                } else if danger_button(ui, "Remove").clicked() {
-                    action.remove = true;
-                }
-                if subtle_button(ui, if expanded { "Hide" } else { "Details" }).clicked() {
-                    action.toggle = true;
-                }
+                    if app.protected {
+                        ui.label(
+                            RichText::new("Not removable")
+                                .size(11.5)
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                    } else if danger_button(ui, "Remove").clicked() {
+                        action.remove = true;
+                    }
+                    if subtle_button(ui, if expanded { "Hide" } else { "Details" }).clicked() {
+                        action.toggle = true;
+                    }
                 },
             );
         });

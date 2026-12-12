@@ -30,9 +30,7 @@ impl TuxApp {
                     .clicked()
                     {
                         self.updates.installing = true;
-                        self.request_action(PendingAction::UpdateAll(
-                            self.updates.entries.clone(),
-                        ));
+                        self.request_action(PendingAction::UpdateAll(self.updates.entries.clone()));
                     }
                 }
                 if !self.updates.checked_at.is_empty() {

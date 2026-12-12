@@ -5,7 +5,7 @@ use egui::{Align, Layout, RichText};
 
 use crate::app::{open_known_folder, Dialog, PendingAction, TuxApp};
 use crate::ui::common::{
-    card, dim, icon_tile, muted, note, section_title, small, strong_text, switch,
+    card, dim, icon_tile, muted, note, section_title, small, strong_text, subtle_button, switch,
 };
 
 impl TuxApp {
@@ -57,6 +57,34 @@ impl TuxApp {
             }
         });
 
+        section_title(
+            ui,
+            "Feedback",
+            "Optional sounds are synthesized locally and never downloaded.",
+        );
+        card(ui, |ui| {
+            if toggle_row(
+                ui,
+                &mut self.settings.delete_sound,
+                "Play a sound when an application is removed",
+                "A short, playful plop after a successful uninstall. Sound files are generated on this machine.",
+            ) {
+                self.settings.save();
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(strong_text("Preview", 13.5));
+                    dim(ui, "Hear the sound before enabling it.");
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if subtle_button(ui, "Play sound").clicked() {
+                        crate::sound::play_delete_sound();
+                    }
+                });
+            });
+        });
+
         section_title(ui, "System", "Detected distribution and packaging tools.");
         card(ui, |ui| {
             egui::Grid::new("system_info")
@@ -93,7 +121,7 @@ impl TuxApp {
                     small(ui, crate::util::app_config_dir().display().to_string());
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Open").clicked() {
+                    if subtle_button(ui, "Open").clicked() {
                         let path = crate::util::app_config_dir();
                         if let Err(err) = open_known_folder(&path) {
                             self.toast(err, crate::app::ToastKind::Error);
@@ -108,7 +136,7 @@ impl TuxApp {
                     small(ui, crate::util::app_state_dir().display().to_string());
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Open").clicked() {
+                    if subtle_button(ui, "Open").clicked() {
                         let path = crate::util::app_state_dir();
                         if let Err(err) = open_known_folder(&path) {
                             self.toast(err, crate::app::ToastKind::Error);
@@ -123,7 +151,7 @@ impl TuxApp {
                     dim(ui, "Restore safety options to their defaults.");
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Reset").clicked() {
+                    if subtle_button(ui, "Reset").clicked() {
                         reset_requested = true;
                     }
                 });
@@ -172,29 +200,44 @@ impl TuxApp {
 
 fn toggle_row(ui: &mut egui::Ui, value: &mut bool, title: &str, description: &str) -> bool {
     let mut changed = false;
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(strong_text(title, 13.5));
-            dim(ui, description);
+    let row_id = ui.scope_id().with(("settings_row", title));
+    let previous: Option<egui::Rect> = ui.data(|data| data.get_temp(row_id.with("rect")));
+    let hovered = previous
+        .map(|rect| ui.rect_contains_pointer(rect))
+        .unwrap_or(false);
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(row_id.with("hover"), hovered, 0.12);
+    let tint = if ui.visuals().dark_mode {
+        egui::Color32::from_white_alpha((7.0 * hover) as u8)
+    } else {
+        egui::Color32::from_black_alpha((4.0 * hover) as u8)
+    };
+    let inner = egui::Frame::new()
+        .fill(tint)
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(strong_text(title, 13.5));
+                    dim(ui, description);
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let next = switch(ui, *value);
+                    if next != *value {
+                        *value = next;
+                        changed = true;
+                    }
+                });
+            });
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let next = switch(ui, *value);
-            if next != *value {
-                *value = next;
-                changed = true;
-            }
-        });
-    });
+    ui.data_mut(|data| data.insert_temp(row_id.with("rect"), inner.response.rect));
     changed
 }
 
 fn info_row(ui: &mut egui::Ui, label: &str, value: &str) {
-    ui.label(
-        RichText::new(label)
-            .size(12.5)
-            .color(muted(ui)),
-    );
+    ui.label(RichText::new(label).size(12.5).color(muted(ui)));
     ui.label(RichText::new(value).size(12.5));
     ui.end_row();
 }
-

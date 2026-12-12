@@ -128,7 +128,11 @@ fn system_updates() -> (Vec<UpdateEntry>, Vec<String>) {
                     && !line.starts_with("Security")
                 {
                     entries.push(UpdateEntry {
-                        name: parts[0].rsplit_once('.').map(|(name, _)| name).unwrap_or(parts[0]).to_string(),
+                        name: parts[0]
+                            .rsplit_once('.')
+                            .map(|(name, _)| name)
+                            .unwrap_or(parts[0])
+                            .to_string(),
                         current: String::new(),
                         new_version: parts[1].to_string(),
                         source: label.clone(),
@@ -157,10 +161,7 @@ fn system_updates() -> (Vec<UpdateEntry>, Vec<String>) {
                     continue;
                 }
                 let parts: Vec<&str> = line.split('|').map(str::trim).collect();
-                if parts.len() >= 6
-                    && !parts[2].is_empty()
-                    && matches!(parts[0], "v" | "V")
-                {
+                if parts.len() >= 6 && !parts[2].is_empty() && matches!(parts[0], "v" | "V") {
                     entries.push(UpdateEntry {
                         name: parts[2].to_string(),
                         current: parts[3].to_string(),
@@ -232,7 +233,11 @@ fn flatpak_versions() -> HashMap<String, String> {
                 if !id.is_empty() {
                     versions.insert(
                         id.to_string(),
-                        parts.get(1).map(|value| value.trim()).unwrap_or("").to_string(),
+                        parts
+                            .get(1)
+                            .map(|value| value.trim())
+                            .unwrap_or("")
+                            .to_string(),
                     );
                 }
             }
@@ -260,9 +265,7 @@ fn flatpak_installations() -> HashMap<String, String> {
             if id.is_empty() {
                 continue;
             }
-            if installation == "system"
-                || !installations.contains_key(id)
-            {
+            if installation == "system" || !installations.contains_key(id) {
                 installations.insert(id.to_string(), installation.to_string());
             }
         }
@@ -307,7 +310,11 @@ fn flatpak_updates() -> (Vec<UpdateEntry>, Vec<String>) {
                 friendly.to_string()
             },
             current: versions.get(id).cloned().unwrap_or_default(),
-            new_version: parts.get(2).map(|value| value.trim()).unwrap_or("").to_string(),
+            new_version: parts
+                .get(2)
+                .map(|value| value.trim())
+                .unwrap_or("")
+                .to_string(),
             source: "Flatpak".to_string(),
             repo: String::new(),
             installation: installations.get(id).cloned().unwrap_or_default(),
@@ -411,7 +418,10 @@ pub fn update_all(entries: &[UpdateEntry], password: Option<&str>) -> (bool, Vec
                 messages.push(tail(&result.combined(), 2000));
                 if !result.ok() {
                     all_ok = false;
-                    messages.push(format!("Error while running {} (code {}).", command[0], result.code));
+                    messages.push(format!(
+                        "Error while running {} (code {}).",
+                        command[0], result.code
+                    ));
                     break;
                 }
             }
@@ -419,13 +429,23 @@ pub fn update_all(entries: &[UpdateEntry], password: Option<&str>) -> (bool, Vec
     }
 
     if sources.contains("Flatpak") {
-        let flatpak_entries: Vec<&UpdateEntry> =
-            entries.iter().filter(|entry| entry.source == "Flatpak").collect();
-        let has_system = flatpak_entries.iter().any(|entry| entry.installation == "system");
-        let has_user = flatpak_entries.iter().any(|entry| entry.installation != "system");
+        let flatpak_entries: Vec<&UpdateEntry> = entries
+            .iter()
+            .filter(|entry| entry.source == "Flatpak")
+            .collect();
+        let has_system = flatpak_entries
+            .iter()
+            .any(|entry| entry.installation == "system");
+        let has_user = flatpak_entries
+            .iter()
+            .any(|entry| entry.installation != "system");
         let mut commands: Vec<Vec<String>> = Vec::new();
         if has_user || !has_system {
-            commands.push(vec!["flatpak".to_string(), "update".to_string(), "-y".to_string()]);
+            commands.push(vec![
+                "flatpak".to_string(),
+                "update".to_string(),
+                "-y".to_string(),
+            ]);
         }
         if has_system {
             commands.push(vec![

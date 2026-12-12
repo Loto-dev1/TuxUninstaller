@@ -150,7 +150,10 @@ pub fn set_autostart_enabled(entry: &StartupEntry, enabled: bool) -> Result<Stri
         let mut lines: Vec<String> = text
             .lines()
             .filter(|line| {
-                let key = line.split_once('=').map(|(key, _)| key.trim()).unwrap_or("");
+                let key = line
+                    .split_once('=')
+                    .map(|(key, _)| key.trim())
+                    .unwrap_or("");
                 !matches!(key, "Hidden" | "X-GNOME-Autostart-enabled")
             })
             .map(str::to_string)
@@ -184,7 +187,11 @@ fn autostart_entries() -> Vec<StartupEntry> {
         };
         for file in entries.flatten() {
             let path = file.path();
-            if path.extension().map(|ext| ext == "desktop").unwrap_or(false) {
+            if path
+                .extension()
+                .map(|ext| ext == "desktop")
+                .unwrap_or(false)
+            {
                 system_files
                     .entry(file.file_name().to_string_lossy().to_string())
                     .or_insert(path);
@@ -195,7 +202,11 @@ fn autostart_entries() -> Vec<StartupEntry> {
     if let Ok(entries) = fs::read_dir(&user_dir) {
         for file in entries.flatten() {
             let path = file.path();
-            if path.extension().map(|ext| ext == "desktop").unwrap_or(false) {
+            if path
+                .extension()
+                .map(|ext| ext == "desktop")
+                .unwrap_or(false)
+            {
                 user_files.insert(file.file_name().to_string_lossy().to_string(), path);
             }
         }
@@ -208,7 +219,12 @@ fn autostart_entries() -> Vec<StartupEntry> {
         let Some(entry) = parse_desktop(&path) else {
             continue;
         };
-        if entry.get("Type").map(String::as_str).unwrap_or("Application") != "Application" {
+        if entry
+            .get("Type")
+            .map(String::as_str)
+            .unwrap_or("Application")
+            != "Application"
+        {
             continue;
         }
         if !desktop_allowed(&entry) {
@@ -260,7 +276,11 @@ fn user_service_entries() -> Vec<StartupEntry> {
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().map(|ext| ext == "service").unwrap_or(false))
+        .filter(|path| {
+            path.extension()
+                .map(|ext| ext == "service")
+                .unwrap_or(false)
+        })
         .collect();
     files.sort();
     let mut result = Vec::new();

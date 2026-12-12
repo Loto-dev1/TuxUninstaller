@@ -109,9 +109,17 @@ fn pm_cache_target() -> Option<CleanupTarget> {
             "/var/cache/pacman/pkg",
             &["pacman", "-Sc", "--noconfirm"],
         ),
-        "apt" => ("APT package archive", "/var/cache/apt/archives", &["apt-get", "clean"]),
+        "apt" => (
+            "APT package archive",
+            "/var/cache/apt/archives",
+            &["apt-get", "clean"],
+        ),
         "dnf" => ("DNF cache", "/var/cache/dnf", &["dnf", "clean", "all"]),
-        "zypper" => ("Zypper cache", "/var/cache/zypp", &["zypper", "clean", "--all"]),
+        "zypper" => (
+            "Zypper cache",
+            "/var/cache/zypp",
+            &["zypper", "clean", "--all"],
+        ),
         "apk" => ("apk cache", "/var/cache/apk", &["apk", "cache", "clean"]),
         _ => return None,
     };
@@ -120,8 +128,7 @@ fn pm_cache_target() -> Option<CleanupTarget> {
     Some(CleanupTarget {
         key: format!("pmcache:{}", pm),
         name: label.to_string(),
-        description:
-            "Cached package files - installed programs are not affected.".to_string(),
+        description: "Cached package files - installed programs are not affected.".to_string(),
         category: "System caches".to_string(),
         size,
         kind: CleanupKind::Command,
@@ -155,10 +162,7 @@ pub fn cleanup_summary(target: &CleanupTarget) -> String {
     }
 }
 
-pub fn run_cleanup(
-    targets: &[CleanupTarget],
-    password: Option<&str>,
-) -> (usize, Vec<String>, u64) {
+pub fn run_cleanup(targets: &[CleanupTarget], password: Option<&str>) -> (usize, Vec<String>, u64) {
     let mut ok_count = 0usize;
     let mut errors = Vec::new();
     let mut freed = 0u64;

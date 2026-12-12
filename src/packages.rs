@@ -9,9 +9,8 @@ use std::sync::OnceLock;
 use crate::detect::environment;
 use crate::settings::Settings;
 use crate::util::{
-    cache_home, config_home, data_home, euid, has, home, human_size, is_executable,
-    is_within, path_size, remove_user_path, run, run_privileged_with,
-    run_strings, state_home,
+    cache_home, config_home, data_home, euid, has, home, human_size, is_executable, is_within,
+    path_size, remove_user_path, run, run_privileged_with, run_strings, state_home,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,7 +246,10 @@ pub(crate) fn desktop_allowed(entry: &HashMap<String, String>) -> bool {
             .filter(|value| !value.is_empty())
             .map(|value| value.to_uppercase())
             .collect();
-        if not_show.intersection(&tokens.iter().map(|v| v.to_string()).collect()).next().is_some()
+        if not_show
+            .intersection(&tokens.iter().map(|v| v.to_string()).collect())
+            .next()
+            .is_some()
         {
             return false;
         }
@@ -281,8 +283,12 @@ fn exec_program(exec_line: &str) -> String {
 
 fn desktop_dirs() -> Vec<(PathBuf, Source)> {
     let mut dirs = vec![(crate::util::data_home().join("applications"), Source::Local)];
-    let mut seen: HashSet<String> = dirs.iter().map(|(path, _)| path.display().to_string()).collect();
-    let raw = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
+    let mut seen: HashSet<String> = dirs
+        .iter()
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    let raw = std::env::var("XDG_DATA_DIRS")
+        .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
     for entry in raw.split(':') {
         if entry.is_empty() {
             continue;
@@ -308,19 +314,29 @@ fn scan_desktop_entries() -> Vec<AppEntry> {
         let mut files: Vec<PathBuf> = files
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| path.extension().map(|ext| ext == "desktop").unwrap_or(false))
+            .filter(|path| {
+                path.extension()
+                    .map(|ext| ext == "desktop")
+                    .unwrap_or(false)
+            })
             .collect();
         files.sort();
         for file in files {
             let Some(entry) = parse_desktop(&file) else {
                 continue;
             };
-            if entry.get("Type").map(|value| value.as_str()).unwrap_or("Application")
+            if entry
+                .get("Type")
+                .map(|value| value.as_str())
+                .unwrap_or("Application")
                 != "Application"
             {
                 continue;
             }
-            let key = format!("desktop:{}", file.file_name().unwrap_or_default().to_string_lossy());
+            let key = format!(
+                "desktop:{}",
+                file.file_name().unwrap_or_default().to_string_lossy()
+            );
             if desktop_bool(entry.get("Hidden")) {
                 apps.remove(&key);
                 hidden.insert(key);
@@ -381,23 +397,34 @@ fn explicit_packages(pm: Option<&str>) -> Option<HashSet<String>> {
     match pm {
         Some("pacman") => {
             let result = run(&["pacman", "-Qeq"]);
-            result.ok().then(|| result.out.split_whitespace().map(str::to_string).collect())
+            result
+                .ok()
+                .then(|| result.out.split_whitespace().map(str::to_string).collect())
         }
         Some("apt") => {
             let result = run(&["apt-mark", "showmanual"]);
-            result.ok().then(|| result.out.split_whitespace().map(str::to_string).collect())
+            result
+                .ok()
+                .then(|| result.out.split_whitespace().map(str::to_string).collect())
         }
         Some("dnf") => {
             let result = run(&["dnf", "-q", "history", "userinstalled"]);
-            result.ok().then(|| result.out.split_whitespace().map(str::to_string).collect())
+            result
+                .ok()
+                .then(|| result.out.split_whitespace().map(str::to_string).collect())
         }
         Some("zypper") => {
             let result = run(&["rpm", "-qa", "--qf", "%{NAME}\\n"]);
             if !result.ok() {
                 return None;
             }
-            let installed: HashSet<String> =
-                result.out.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect();
+            let installed: HashSet<String> = result
+                .out
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect();
             let auto_text = fs::read_to_string("/var/lib/zypp/AutoInstalled").ok()?;
             let mut automatic = HashSet::new();
             for line in auto_text.lines() {
@@ -426,7 +453,9 @@ fn explicit_packages(pm: Option<&str>) -> Option<HashSet<String>> {
         }
         Some("xbps") => {
             let result = run(&["xbps-query", "-m"]);
-            result.ok().then(|| result.out.split_whitespace().map(str::to_string).collect())
+            result
+                .ok()
+                .then(|| result.out.split_whitespace().map(str::to_string).collect())
         }
         Some("emerge") => {
             let text = fs::read_to_string("/var/lib/portage/world").ok()?;
@@ -454,7 +483,11 @@ fn essential_packages(pm: Option<&str>) -> HashSet<String> {
     let mut names = HashSet::new();
     match pm {
         Some("apt") => {
-            let result = run(&["dpkg-query", "-W", "-f=${Package}\\t${Essential}\\t${Priority}\\n"]);
+            let result = run(&[
+                "dpkg-query",
+                "-W",
+                "-f=${Package}\\t${Essential}\\t${Priority}\\n",
+            ]);
             if result.ok() {
                 for line in result.out.lines() {
                     let parts: Vec<&str> = line.split('\t').collect();
@@ -484,9 +517,11 @@ fn owner_of(path: &str, pm: Option<&str>) -> Option<String> {
         Some("pacman") => {
             let result = run(&["pacman", "-Qo", "--", path]);
             if result.ok() {
-                result.out.split("is owned by ").nth(1).map(|rest| {
-                    rest.split_whitespace().next().unwrap_or(rest).to_string()
-                })
+                result
+                    .out
+                    .split("is owned by ")
+                    .nth(1)
+                    .map(|rest| rest.split_whitespace().next().unwrap_or(rest).to_string())
             } else {
                 None
             }
@@ -494,9 +529,11 @@ fn owner_of(path: &str, pm: Option<&str>) -> Option<String> {
         Some("apt") => {
             let result = run(&["dpkg", "-S", path]);
             if result.ok() {
-                result.out.split(':').next().map(|value| {
-                    value.split(',').next().unwrap_or(value).trim().to_string()
-                })
+                result
+                    .out
+                    .split(':')
+                    .next()
+                    .map(|value| value.split(',').next().unwrap_or(value).trim().to_string())
             } else {
                 None
             }
@@ -527,7 +564,12 @@ fn owner_of(path: &str, pm: Option<&str>) -> Option<String> {
             let result = run(&["xbps-query", "-o", path]);
             if result.ok() {
                 result.out.split(':').nth(1).map(|value| {
-                    value.trim().rsplit_once('-').map(|(name, _)| name).unwrap_or(value).to_string()
+                    value
+                        .trim()
+                        .rsplit_once('-')
+                        .map(|(name, _)| name)
+                        .unwrap_or(value)
+                        .to_string()
                 })
             } else {
                 None
@@ -629,7 +671,11 @@ fn flatpak_apps() -> Vec<AppEntry> {
             continue;
         }
         let id = parts[0].trim();
-        let name = if parts[1].trim().is_empty() { id } else { parts[1].trim() };
+        let name = if parts[1].trim().is_empty() {
+            id
+        } else {
+            parts[1].trim()
+        };
         let version = parts.get(2).map(|value| value.trim()).unwrap_or("");
         let size_text = parts.get(3).map(|value| value.trim()).unwrap_or("");
         let installation = parts.get(5).map(|value| value.trim()).unwrap_or("");
@@ -686,7 +732,11 @@ fn snap_apps() -> Vec<AppEntry> {
     if let Ok(entries) = fs::read_dir(&desktop_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().map(|ext| ext == "desktop").unwrap_or(false) {
+            if path
+                .extension()
+                .map(|ext| ext == "desktop")
+                .unwrap_or(false)
+            {
                 let file = entry.file_name().to_string_lossy().to_string();
                 let snap_name = file.split('_').next().unwrap_or(&file).to_string();
                 by_snap.entry(snap_name).or_insert(path);
@@ -841,12 +891,8 @@ pub fn scan_applications(settings: &Settings) -> ScanResult {
     let mut desktop_apps = scan_desktop_entries();
     let mut flatpak = flatpak_apps();
     let mut snap = snap_apps();
-    let (appimages, matched) = appimage_apps(&mut [
-        desktop_apps.clone(),
-        flatpak.clone(),
-        snap.clone(),
-    ]
-    .concat());
+    let (appimages, matched) =
+        appimage_apps(&mut [desktop_apps.clone(), flatpak.clone(), snap.clone()].concat());
     desktop_apps.retain(|app| !matched.contains(&app.desktop_file));
 
     let paths: Vec<String> = desktop_apps
@@ -859,7 +905,10 @@ pub fn scan_applications(settings: &Settings) -> ScanResult {
     let essential = essential_packages(pm);
     let allow_dependencies = settings.allow_dependencies;
 
-    for app in desktop_apps.iter_mut().filter(|app| app.source == Source::System) {
+    for app in desktop_apps
+        .iter_mut()
+        .filter(|app| app.source == Source::System)
+    {
         if let Some(package) = owners.get(&app.desktop_file).cloned() {
             let reason = protected_reason(Some(&package), pm, explicit.as_ref(), &essential);
             if reason == "Installed as a dependency" && allow_dependencies {
@@ -894,9 +943,10 @@ pub fn scan_applications(settings: &Settings) -> ScanResult {
 
     result.hidden_protected = apps.iter().filter(|app| app.protected).count();
     if pm.is_none() {
-        result
-            .warnings
-            .push("No supported package manager was found – applications are shown read-only.".to_string());
+        result.warnings.push(
+            "No supported package manager was found – applications are shown read-only."
+                .to_string(),
+        );
     }
     result.apps = apps;
     result
@@ -968,36 +1018,139 @@ fn package_command(package: &str, pm: Option<&str>) -> Option<Vec<String>> {
     Some(command)
 }
 
-
 /// User folders that are never treated as an application's own data, even if
 /// the name happens to match. These are shared desktop, runtime or game
 /// folders where deleting them could affect unrelated software or saves.
 const CRITICAL_USER_DIRS: &[&str] = &[
-    "applications", "autostart", "dconf", "glib-2.0", "gtk-2.0", "gtk-3.0",
-    "gtk-4.0", "fontconfig", "fonts", "icons", "mime", "mimeapps.list",
-    "systemd", "pulse", "pipewire", "wireplumber", "gvfs", "gvfs-metadata",
-    "flatpak", "snap", "gnome-shell", "gnome-session", "nautilus", "ibus",
-    "fcitx5", "fcitx", "qt5ct", "qt6ct", "kde", "kde4", "kdedefaults",
-    "kded5", "kded6", "kactivitymanagerd", "kglobalaccel", "klipper",
-    "krunner", "kscreen", "kwin", "kxmlgui5", "kio", "kio_http", "kwalletd",
-    "plasma", "plasmashell", "plasmarc", "kdeglobals", "trolltech.conf",
-    "user-dirs.dirs", "user-dirs.locale", "recently-used.xbel", "trash",
-    "tuxuninstaller", "session", "dbus-1", "pkgconfig", "mesa_shader_cache",
-    "mesa_shader_cache_db", "steam", "wine", "proton", "umu", "umu-launcher",
-    "dxvk", "vkd3d", "vkd3d-proton", "gamescope", "mangohud", "gamemode",
-    "akonadi", "kaccounts", "knotifications5", "knotifications6", "kservices5",
-    "kservices6", "kpackage", "ktexteditor", "kxmlgui6", "kis-mime", "baloo",
-    "libreoffice", "git", "ssh", "gnupg", "keepassxc", "cargo", "rustup", "go", "npm",
-    "node", "pip", "python", "pnpm", "yarn", "home", "root", "bin", "sbin",
-    "opt", "etc", "var", "usr", "lib", "lib64", "boot", "dev", "proc", "run",
-    "sys", "tmp", "media", "mnt", "srv", "desktop", "documents", "downloads",
-    "music", "pictures", "videos", "public", "templates", "lost+found",
+    "applications",
+    "autostart",
+    "dconf",
+    "glib-2.0",
+    "gtk-2.0",
+    "gtk-3.0",
+    "gtk-4.0",
+    "fontconfig",
+    "fonts",
+    "icons",
+    "mime",
+    "mimeapps.list",
+    "systemd",
+    "pulse",
+    "pipewire",
+    "wireplumber",
+    "gvfs",
+    "gvfs-metadata",
+    "flatpak",
+    "snap",
+    "gnome-shell",
+    "gnome-session",
+    "nautilus",
+    "ibus",
+    "fcitx5",
+    "fcitx",
+    "qt5ct",
+    "qt6ct",
+    "kde",
+    "kde4",
+    "kdedefaults",
+    "kded5",
+    "kded6",
+    "kactivitymanagerd",
+    "kglobalaccel",
+    "klipper",
+    "krunner",
+    "kscreen",
+    "kwin",
+    "kxmlgui5",
+    "kio",
+    "kio_http",
+    "kwalletd",
+    "plasma",
+    "plasmashell",
+    "plasmarc",
+    "kdeglobals",
+    "trolltech.conf",
+    "user-dirs.dirs",
+    "user-dirs.locale",
+    "recently-used.xbel",
+    "trash",
+    "tuxuninstaller",
+    "session",
+    "dbus-1",
+    "pkgconfig",
+    "mesa_shader_cache",
+    "mesa_shader_cache_db",
+    "steam",
+    "wine",
+    "proton",
+    "umu",
+    "umu-launcher",
+    "dxvk",
+    "vkd3d",
+    "vkd3d-proton",
+    "gamescope",
+    "mangohud",
+    "gamemode",
+    "akonadi",
+    "kaccounts",
+    "knotifications5",
+    "knotifications6",
+    "kservices5",
+    "kservices6",
+    "kpackage",
+    "ktexteditor",
+    "kxmlgui6",
+    "kis-mime",
+    "baloo",
+    "libreoffice",
+    "git",
+    "ssh",
+    "gnupg",
+    "keepassxc",
+    "cargo",
+    "rustup",
+    "go",
+    "npm",
+    "node",
+    "pip",
+    "python",
+    "pnpm",
+    "yarn",
+    "home",
+    "root",
+    "bin",
+    "sbin",
+    "opt",
+    "etc",
+    "var",
+    "usr",
+    "lib",
+    "lib64",
+    "boot",
+    "dev",
+    "proc",
+    "run",
+    "sys",
+    "tmp",
+    "media",
+    "mnt",
+    "srv",
+    "desktop",
+    "documents",
+    "downloads",
+    "music",
+    "pictures",
+    "videos",
+    "public",
+    "templates",
+    "lost+found",
 ];
 
 fn is_critical_user_dir(name: &str) -> bool {
     let folded = name.to_lowercase();
     let normalized = normalize_id(name);
-    CRITICAL_USER_DIRS.contains(&folded.as_str()) || CRITICAL_USER_DIRS.contains(&normalized.as_str())
+    CRITICAL_USER_DIRS.contains(&folded.as_str())
+        || CRITICAL_USER_DIRS.contains(&normalized.as_str())
 }
 
 fn normalize_id(value: &str) -> String {
@@ -1110,7 +1263,10 @@ fn collect_data_folders(root: &Path, ids: &HashSet<String>, targets: &mut HashSe
         if !meta.is_dir() {
             continue;
         }
-        let Some(name) = path.file_name().map(|value| value.to_string_lossy().to_string()) else {
+        let Some(name) = path
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+        else {
             continue;
         };
         if !matches_identifier(&name, ids) {
@@ -1142,7 +1298,10 @@ fn collect_config_files(root: &Path, ids: &HashSet<String>, targets: &mut HashSe
         if !meta.is_file() {
             continue;
         }
-        let Some(file_name) = path.file_name().map(|value| value.to_string_lossy().to_string()) else {
+        let Some(file_name) = path
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+        else {
             continue;
         };
         let base = if let Some(stem) = file_name
@@ -1196,7 +1355,11 @@ fn icon_referenced_elsewhere(icon: &str, own_desktop: &str) -> bool {
         };
         for file in entries.flatten() {
             let path = file.path();
-            if !path.extension().map(|ext| ext == "desktop").unwrap_or(false) {
+            if !path
+                .extension()
+                .map(|ext| ext == "desktop")
+                .unwrap_or(false)
+            {
                 continue;
             }
             if path.display().to_string() == own_desktop {
@@ -1231,10 +1394,7 @@ fn collect_icon_files(root: &Path, icon: &str, depth: usize, targets: &mut HashS
         if !meta.is_file() {
             continue;
         }
-        let matches_name = path
-            .file_stem()
-            .map(|stem| stem == icon)
-            .unwrap_or(false);
+        let matches_name = path.file_stem().map(|stem| stem == icon).unwrap_or(false);
         if !matches_name {
             continue;
         }
@@ -1293,13 +1453,20 @@ fn collect_entry_files(app: &AppEntry, ids: &HashSet<String>, targets: &mut Hash
         };
         for file in entries.flatten() {
             let path = file.path();
-            if !path.extension().map(|ext| ext == "desktop").unwrap_or(false) {
+            if !path
+                .extension()
+                .map(|ext| ext == "desktop")
+                .unwrap_or(false)
+            {
                 continue;
             }
             if path.display().to_string() == app.desktop_file {
                 continue;
             }
-            let Some(stem) = path.file_stem().map(|value| value.to_string_lossy().to_string()) else {
+            let Some(stem) = path
+                .file_stem()
+                .map(|value| value.to_string_lossy().to_string())
+            else {
                 continue;
             };
             let entry = parse_desktop(&path).unwrap_or_default();
@@ -1315,9 +1482,9 @@ fn collect_entry_files(app: &AppEntry, ids: &HashSet<String>, targets: &mut Hash
                 .as_deref()
                 .map(|package| {
                     !package.is_empty()
-                        && exec.split_whitespace().any(|token| {
-                            token.trim_matches('"').trim_matches('\'') == package
-                        })
+                        && exec
+                            .split_whitespace()
+                            .any(|token| token.trim_matches('"').trim_matches('\'') == package)
                 })
                 .unwrap_or(false);
             let refers_to_app = matches_identifier(&stem, ids)
@@ -1386,7 +1553,11 @@ pub fn uninstall_cleanup_paths(app: &AppEntry) -> Vec<PathBuf> {
     paths
 }
 
-fn remove_cleanup_paths(app: &AppEntry, paths: &[PathBuf], use_trash: bool) -> (usize, u64, Vec<String>) {
+fn remove_cleanup_paths(
+    app: &AppEntry,
+    paths: &[PathBuf],
+    use_trash: bool,
+) -> (usize, u64, Vec<String>) {
     if user_home().is_none() {
         return (0, 0, Vec::new());
     }
@@ -1446,7 +1617,11 @@ pub fn uninstall_preview(app: &AppEntry) -> String {
     match app.source {
         Source::Flatpak => {
             let mut command = if app.installation == "system" && euid() != 0 {
-                vec!["pkexec".to_string(), "flatpak".to_string(), "uninstall".to_string()]
+                vec![
+                    "pkexec".to_string(),
+                    "flatpak".to_string(),
+                    "uninstall".to_string(),
+                ]
             } else {
                 vec!["flatpak".to_string(), "uninstall".to_string()]
             };
@@ -1486,7 +1661,11 @@ pub fn uninstall_preview(app: &AppEntry) -> String {
                 format!("Remove launcher: {:?}", app.desktop_file)
             }
         }
-        Source::System => match app.package.as_deref().and_then(|pkg| package_command(pkg, environment().primary_pm)) {
+        Source::System => match app
+            .package
+            .as_deref()
+            .and_then(|pkg| package_command(pkg, environment().primary_pm))
+        {
             Some(command) => preview_command(&command),
             None => "No command available".to_string(),
         },
@@ -1520,7 +1699,8 @@ pub fn uninstall_application_with(
             }
             remove_user_path(path, use_trash, &removal_roots(app))?;
             if !app.desktop_file.is_empty() && is_within(Path::new(&app.desktop_file), &home()) {
-                let _ = remove_user_path(Path::new(&app.desktop_file), use_trash, &removal_roots(app));
+                let _ =
+                    remove_user_path(Path::new(&app.desktop_file), use_trash, &removal_roots(app));
             }
             Ok(if use_trash {
                 "AppImage moved to the trash.".to_string()
@@ -1544,7 +1724,11 @@ pub fn uninstall_application_with(
         }
         Source::Flatpak => {
             let mut command = if app.installation == "system" {
-                vec!["flatpak".to_string(), "uninstall".to_string(), "--system".to_string()]
+                vec![
+                    "flatpak".to_string(),
+                    "uninstall".to_string(),
+                    "--system".to_string(),
+                ]
             } else {
                 vec!["flatpak".to_string(), "uninstall".to_string()]
             };

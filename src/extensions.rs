@@ -232,7 +232,10 @@ fn editor_icon(label: &str) -> &'static str {
 fn editor_extensions() -> Vec<ExtensionEntry> {
     let directories = [
         (home().join(".vscode/extensions"), "VS Code"),
-        (home().join(".vscode-insiders/extensions"), "VS Code Insiders"),
+        (
+            home().join(".vscode-insiders/extensions"),
+            "VS Code Insiders",
+        ),
         (home().join(".vscode-oss/extensions"), "VSCodium"),
         (home().join(".cursor/extensions"), "Cursor"),
         (home().join(".windsurf/extensions"), "Windsurf"),
@@ -307,8 +310,7 @@ fn editor_extensions() -> Vec<ExtensionEntry> {
                             editor_icon(label).to_string()
                         }
                     } else {
-                        bundled_icon(&child)
-                            .unwrap_or_else(|| editor_icon(label).to_string())
+                        bundled_icon(&child).unwrap_or_else(|| editor_icon(label).to_string())
                     }
                 },
                 path: child.display().to_string(),

@@ -4,6 +4,7 @@ pub mod common;
 pub mod extensions;
 pub mod history;
 pub mod leftovers;
+pub mod nav_icons;
 pub mod settings;
 pub mod startup;
 pub mod updates;

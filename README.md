@@ -24,13 +24,15 @@ AppImage that needs no installation.
 | Section | What it shows | What it may change |
 | --- | --- | --- |
 | **Applications** | Desktop applications from system packages, Flatpak, Snap and AppImages | Remove the program, its launcher and app-owned user data, after confirmation |
-| **Startup** | XDG autostart entries and custom systemd user services | Enable/disable, move your own entries to the trash |
+| **Startup** | XDG autostart entries and custom systemd user services, filtered by all / active / disabled | Enable/disable, move your own entries to the trash |
 | **Extensions** | GNOME Shell extensions and VS Code / VSCodium / Cursor extensions | Enable/disable, remove personal extensions |
 | **Leftovers** | Folders under `~/.config`, `~/.local/share`, `~/.var/app` and `~/snap` that cannot be matched to an installed program | Move selected folders to the trash (heuristic, with a warning) |
 | **Cleanup** | User caches, trash contents, package-manager caches | Clear caches, clean package caches through the package manager |
 | **Updates** | Available updates from the system package manager, Flatpak and Snap | Run the official update commands |
 | **History** | Local log of every action | View or clear the history |
-| **Settings** | Safety options and system information | Trash, confirmations, protected entries, dependencies |
+| **Settings** | Safety options, feedback and system information | Trash, confirmations, protected entries, dependencies, delete sound |
+
+![Startup entries with the all/active/disabled filter](docs/screenshot-startup.png)
 
 ## Safety principles
 
@@ -60,7 +62,9 @@ AppImage that needs no installation.
   and the exact command before they run. Every action is written to a local
   history.
 - **No telemetry, no network service.** TuxUninstaller talks only to the
-  package managers and tools that are already installed on your system.
+  package managers and tools that are already installed on your system. The
+  optional delete sound is synthesized locally, so no audio assets are
+  downloaded and no license restrictions apply.
 
 Administrator rights are requested through `pkexec` (Polkit) only when a
 package manager, system Flatpak or Snap action actually needs them. If

@@ -13,6 +13,7 @@ pub struct Settings {
     pub confirm_deletions: bool,
     pub show_protected: bool,
     pub allow_dependencies: bool,
+    pub delete_sound: bool,
     pub last_page: String,
 }
 
@@ -23,6 +24,7 @@ impl Default for Settings {
             confirm_deletions: true,
             show_protected: false,
             allow_dependencies: false,
+            delete_sound: false,
             last_page: "applications".to_string(),
         }
     }

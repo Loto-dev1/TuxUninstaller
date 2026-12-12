@@ -4,8 +4,8 @@ use eframe::egui;
 use egui::{Align, Layout, RichText};
 
 use crate::app::{Dialog, PendingAction, TuxApp, SUCCESS};
-use crate::ui::common::strong_text;
 use crate::settings::{pretty_time, HistoryEntry};
+use crate::ui::common::strong_text;
 use crate::ui::common::{card, dim, empty_state, error_banner, loading, note, pill, subtle_button};
 
 impl TuxApp {
@@ -13,7 +13,8 @@ impl TuxApp {
         ui.horizontal(|ui| {
             dim(ui, format!("{} activities", self.history.entries.len()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !self.history.entries.is_empty() && subtle_button(ui, "Clear history").clicked() {
+                if !self.history.entries.is_empty() && subtle_button(ui, "Clear history").clicked()
+                {
                     self.request_action(PendingAction::ClearHistory);
                 }
             });
@@ -56,7 +57,11 @@ impl TuxApp {
                     action_label(&entry.action),
                     entry.target,
                     pretty_time(&entry.time),
-                    if entry.success { "Successful" } else { "Failed" },
+                    if entry.success {
+                        "Successful"
+                    } else {
+                        "Failed"
+                    },
                     entry.detail
                 ),
             });
@@ -92,7 +97,11 @@ fn history_card(ui: &mut egui::Ui, entry: &HistoryEntry) -> bool {
                     pill(
                         ui,
                         if entry.success { "Success" } else { "Failed" },
-                        if entry.success { SUCCESS } else { crate::app::DANGER },
+                        if entry.success {
+                            SUCCESS
+                        } else {
+                            crate::app::DANGER
+                        },
                     );
                 });
                 dim(ui, pretty_time(&entry.time));
