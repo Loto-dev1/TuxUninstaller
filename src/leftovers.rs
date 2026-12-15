@@ -231,7 +231,7 @@ fn collect_tokens() -> (HashSet<String>, HashSet<String>) {
             for line in result.out.lines() {
                 for value in line.split('\t') {
                     add_token(&mut exact, value);
-                    if let Some(last) = value.trim().split('.').last() {
+                    if let Some(last) = value.trim().split('.').next_back() {
                         add_token(&mut exact, last);
                     }
                 }
@@ -449,7 +449,7 @@ pub fn scan_leftovers() -> Vec<Leftover> {
         &exact,
         &parts,
     ));
-    items.sort_by(|left, right| right.size.cmp(&left.size));
+    items.sort_by_key(|item| std::cmp::Reverse(item.size));
     items
 }
 

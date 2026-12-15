@@ -3,15 +3,46 @@
 use eframe::egui;
 use egui::{Align, Layout, RichText};
 
-use crate::app::{Dialog, PendingAction, TuxApp, SUCCESS};
+use crate::app::{Dialog, Page, PendingAction, TuxApp};
 use crate::settings::{pretty_time, HistoryEntry};
+use crate::theme::ui_palette;
 use crate::ui::common::strong_text;
-use crate::ui::common::{card, dim, empty_state, error_banner, loading, note, pill, subtle_button};
+use crate::ui::common::{
+    card, dim, empty_state, error_banner, loading, note, pill, search_box, subtle_button,
+};
 
 impl TuxApp {
     pub(crate) fn ui_history(&mut self, ui: &mut egui::Ui) {
+        let search_focus = self.take_search_focus(Page::History);
+        let mut indices: Vec<usize> = Vec::new();
         ui.horizontal(|ui| {
-            dim(ui, format!("{} activities", self.history.entries.len()));
+            search_box(
+                ui,
+                Page::History.search_id(),
+                &mut self.history.query,
+                "Search history...",
+                320.0,
+                search_focus,
+            );
+            let query = self.history.query.to_lowercase();
+            indices = self
+                .history
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| history_matches(entry, &query))
+                .map(|(index, _)| index)
+                .collect();
+            let text = if query.is_empty() {
+                format!("{} activities", self.history.entries.len())
+            } else {
+                format!(
+                    "{} of {} activities",
+                    indices.len(),
+                    self.history.entries.len()
+                )
+            };
+            dim(ui, text);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !self.history.entries.is_empty() && subtle_button(ui, "Clear history").clicked()
                 {
@@ -42,9 +73,19 @@ impl TuxApp {
             );
             return;
         }
+        if indices.is_empty() {
+            empty_state(
+                ui,
+                self.icons.logo(ui.ctx()).as_ref(),
+                "No matching activity",
+                "Try a different search term.",
+            );
+            return;
+        }
 
         let mut details: Option<HistoryEntry> = None;
-        for entry in &self.history.entries {
+        for index in indices {
+            let entry = &self.history.entries[index];
             if history_card(ui, entry) {
                 details = Some(entry.clone());
             }
@@ -82,9 +123,24 @@ pub(crate) fn action_label(action: &str) -> &'static str {
     }
 }
 
+fn history_matches(entry: &HistoryEntry, query: &str) -> bool {
+    query.is_empty()
+        || format!(
+            "{} {} {} {} {}",
+            action_label(&entry.action),
+            entry.action,
+            entry.target,
+            pretty_time(&entry.time),
+            entry.detail
+        )
+        .to_lowercase()
+        .contains(query)
+}
+
 fn history_card(ui: &mut egui::Ui, entry: &HistoryEntry) -> bool {
     let mut show_details = false;
     card(ui, |ui| {
+        let colors = ui_palette(ui);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -98,9 +154,9 @@ fn history_card(ui: &mut egui::Ui, entry: &HistoryEntry) -> bool {
                         ui,
                         if entry.success { "Success" } else { "Failed" },
                         if entry.success {
-                            SUCCESS
+                            colors.success
                         } else {
-                            crate::app::DANGER
+                            colors.danger
                         },
                     );
                 });

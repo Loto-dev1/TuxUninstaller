@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+use crate::theme::ThemeMode;
 use crate::util::{app_config_dir, app_state_dir, history_file, write_atomic};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,6 +15,8 @@ pub struct Settings {
     pub show_protected: bool,
     pub allow_dependencies: bool,
     pub delete_sound: bool,
+    pub theme: ThemeMode,
+    pub check_updates_on_startup: bool,
     pub last_page: String,
 }
 
@@ -25,6 +28,8 @@ impl Default for Settings {
             show_protected: false,
             allow_dependencies: false,
             delete_sound: false,
+            theme: ThemeMode::System,
+            check_updates_on_startup: false,
             last_page: "applications".to_string(),
         }
     }

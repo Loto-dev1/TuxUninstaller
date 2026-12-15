@@ -1,12 +1,13 @@
 //! Applications page.
 
 use eframe::egui;
-use egui::{Align, Color32, Layout, RichText};
+use egui::{Align, CornerRadius, Layout, Margin, RichText, Stroke};
 
-use crate::app::{PendingAction, SourceFilter, TuxApp, WARNING};
+use crate::app::{Page, PendingAction, SourceFilter, TuxApp};
 use crate::packages::{uninstall_preview, AppEntry};
+use crate::theme::ui_palette;
 use crate::ui::common::{
-    card, danger_button, dim, empty_state, error_banner, icon_tile, loading, note, pill,
+    card, card_fill, danger_button, dim, empty_state, error_banner, icon_tile, loading, note, pill,
     primary_button, search_box, small, source_color, strong_text, subtle_button, tag,
 };
 
@@ -17,8 +18,16 @@ struct RowAction {
 
 impl TuxApp {
     pub(crate) fn ui_applications(&mut self, ui: &mut egui::Ui) {
+        let search_focus = self.take_search_focus(Page::Applications);
         ui.horizontal(|ui| {
-            search_box(ui, &mut self.apps.query, "Search applications...", 320.0);
+            search_box(
+                ui,
+                Page::Applications.search_id(),
+                &mut self.apps.query,
+                "Search applications...",
+                320.0,
+                search_focus,
+            );
             egui::ComboBox::from_id_salt("source_filter")
                 .selected_text(self.apps.source.label())
                 .show_ui(ui, |ui| {
@@ -35,14 +44,29 @@ impl TuxApp {
                             self.apps
                                 .items
                                 .iter()
-                                .filter(|app| app.protected == false
-                                    || self.settings.show_protected)
+                                .filter(|app| !app.protected || self.settings.show_protected)
                                 .count()
                         ),
                     );
                 }
             });
         });
+
+        if let Some(offer) = self.leftover_offer.clone() {
+            match leftover_offer_banner(ui, &offer) {
+                OfferChoice::Scan => {
+                    self.leftover_offer = None;
+                    self.leftovers.query = offer.query;
+                    // A new scan should never inherit a previous selection.
+                    self.leftovers.selected.clear();
+                    self.navigate(Page::Leftovers);
+                    self.start_leftover_scan();
+                    return;
+                }
+                OfferChoice::Dismiss => self.leftover_offer = None,
+                OfferChoice::None => {}
+            }
+        }
         ui.add_space(8.0);
 
         let mut description = String::from(
@@ -154,8 +178,9 @@ fn application_card(
         remove: false,
         toggle: false,
     };
-    let color = source_color(app.source);
+    let color = source_color(ui, app.source);
     card(ui, |ui| {
+        let colors = ui_palette(ui);
         ui.horizontal(|ui| {
             icon_tile(ui, texture, &app.name, 38.0);
             ui.add_space(2.0);
@@ -166,13 +191,13 @@ fn application_card(
                     ui.label(strong_text(&app.name, 14.5));
                     tag(ui, app.source.label(), color);
                     if app.protected {
-                        pill(ui, "Protected", WARNING);
+                        pill(ui, "Protected", colors.warning);
                     }
                     if app.dependency {
-                        pill(ui, "Dependency", Color32::from_rgb(150, 126, 190));
+                        pill(ui, "Dependency", colors.violet);
                     }
                     if app.legacy {
-                        tag(ui, "Launcher missing", Color32::from_rgb(158, 118, 72));
+                        tag(ui, "Launcher missing", colors.warning);
                     }
                 });
                 if !app.description.is_empty() {
@@ -265,6 +290,61 @@ fn application_card(
         }
     });
     action
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OfferChoice {
+    None,
+    Scan,
+    Dismiss,
+}
+
+fn leftover_offer_banner(ui: &mut egui::Ui, offer: &crate::app::LeftoverScanOffer) -> OfferChoice {
+    let mut choice = OfferChoice::None;
+    let success = ui_palette(ui).success;
+    egui::Frame::new()
+        .fill(card_fill(ui))
+        .stroke(Stroke::new(1.0, success.gamma_multiply(0.30)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(14, 11))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (bar, _) =
+                    ui.allocate_exact_size(egui::vec2(3.0, 32.0), egui::Sense::hover());
+                ui.painter().rect_filled(bar, CornerRadius::same(2), success);
+                ui.add_space(5.0);
+                let content_width = (ui.available_width() - 310.0).max(220.0);
+                ui.vertical(|ui| {
+                    ui.set_max_width(content_width);
+                    ui.label(strong_text("Application removed", 13.5));
+                    ui.label(
+                        RichText::new(format!(
+                            "Look for files {} left behind. Nothing is selected or removed automatically.",
+                            offer.app_name
+                        ))
+                        .size(12.5)
+                        .color(crate::ui::common::muted(ui)),
+                    );
+                });
+                let actions_width = 300.0;
+                ui.add_space((ui.available_width() - actions_width).max(0.0));
+                ui.allocate_ui_with_layout(
+                    egui::vec2(actions_width, 34.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        if primary_button(ui, "Scan for leftovers").clicked() {
+                            choice = OfferChoice::Scan;
+                        }
+                        if subtle_button(ui, "Dismiss").clicked() {
+                            choice = OfferChoice::Dismiss;
+                        }
+                    },
+                );
+            });
+        });
+    ui.add_space(10.0);
+    choice
 }
 
 fn detail_row(ui: &mut egui::Ui, label: &str, value: &str) {

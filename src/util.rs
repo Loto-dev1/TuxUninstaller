@@ -410,7 +410,7 @@ pub fn age_days(path: &Path) -> u64 {
     let Ok(elapsed) = SystemTime::now().duration_since(modified) else {
         return 0;
     };
-    (elapsed.as_secs() / 86_400).min(u64::MAX)
+    elapsed.as_secs() / 86_400
 }
 
 pub fn shorten(text: &str, length: usize) -> String {
@@ -449,6 +449,38 @@ pub fn open_path(path: &Path) -> Result<(), String> {
         }
     }
     Err("No application for opening folders was found.".to_string())
+}
+
+/// Open a web link in the user's browser. The launcher is detached so a slow
+/// browser start never blocks the interface.
+pub fn open_url(url: &str) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Only web links can be opened.".to_string());
+    }
+    if which("xdg-open").is_some() && spawn_opener("xdg-open", &[url]) {
+        return Ok(());
+    }
+    if which("gio").is_some() && spawn_opener("gio", &["open", url]) {
+        return Ok(());
+    }
+    Err("No application for opening links was found.".to_string())
+}
+
+fn spawn_opener(program: &str, args: &[&str]) -> bool {
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    // Reap the short-lived launcher off the UI thread once it exits.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    true
 }
 
 pub fn write_atomic(path: &Path, content: &[u8]) -> Result<(), String> {

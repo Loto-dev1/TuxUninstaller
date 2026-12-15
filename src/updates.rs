@@ -49,7 +49,7 @@ fn system_updates() -> (Vec<UpdateEntry>, Vec<String>) {
             if !matches!(result.code, 0 | 2) {
                 result = run(&["pacman", "-Qu"]);
             }
-            if !matches!(result.code, 0 | 1 | 2) {
+            if !matches!(result.code, 0..=2) {
                 errors.push(if result.combined().is_empty() {
                     "pacman -Qu failed".to_string()
                 } else {

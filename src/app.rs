@@ -7,8 +7,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use egui::{Align, Align2, Color32, CornerRadius, FontId, Layout, Margin, RichText, Stroke};
+use egui::{Align, Align2, CornerRadius, FontId, Layout, Margin, RichText, Stroke};
 
+use crate::app_updates::{
+    check_app_update, display_version, AppUpdateCheck, AppUpdateError, AppUpdateStatus,
+};
 use crate::cleanup::{run_cleanup, CleanupTarget};
 use crate::detect::{environment, pm_label};
 use crate::extensions::{remove_extension, set_extension_enabled, ExtensionEntry};
@@ -23,26 +26,13 @@ use crate::startup::{
     delete_autostart, list_startup_entries, set_autostart_enabled, set_service_enabled,
     StartupEntry, StartupKind,
 };
+use crate::theme::{detect_system_theme, palette, ui_palette, ThemeMode};
 use crate::ui::common::{
-    accent_text, destructive_confirm_button, icon_tile, muted, page_background, primary_button,
-    semibold, strong_text, subtle_button,
+    accent_text, destructive_confirm_button, icon_tile, link, muted, page_background,
+    primary_button, semibold, strong_text, subtle_button,
 };
 use crate::updates::{check_updates, update_all, UpdateEntry, UpdateResult};
-use crate::util::{ensure_dir, euid, has, human_size, open_path};
-/// A warm copper accent, used for selection and state rather than for every
-/// button. It reads well on both paper-white and charcoal surfaces.
-pub const ACCENT: Color32 = Color32::from_rgb(177, 96, 28);
-pub const SUCCESS: Color32 = Color32::from_rgb(63, 125, 92);
-pub const DANGER: Color32 = Color32::from_rgb(190, 63, 74);
-pub const WARNING: Color32 = Color32::from_rgb(178, 124, 32);
-
-fn accent_text_of(dark: bool) -> Color32 {
-    if dark {
-        ACCENT.gamma_multiply(1.28)
-    } else {
-        ACCENT.gamma_multiply(0.82)
-    }
-}
+use crate::util::{ensure_dir, euid, has, human_size, open_path, open_url};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -107,12 +97,25 @@ impl Page {
             Self::Cleanup => "Caches and trash that can be reclaimed safely",
             Self::Updates => "Available system, Flatpak and Snap updates",
             Self::History => "What TuxUninstaller changed on your system",
-            Self::Settings => "Safety options and system information",
+            Self::Settings => "Appearance, safety options and system information",
         }
     }
 
     pub fn has_refresh(self) -> bool {
         !matches!(self, Self::Settings)
+    }
+
+    /// Pages with a search field that Ctrl+F can focus.
+    pub fn has_search(self) -> bool {
+        matches!(
+            self,
+            Self::Applications | Self::Startup | Self::Extensions | Self::Leftovers | Self::History
+        )
+    }
+
+    /// Stable id shared by the page and the global keyboard shortcuts.
+    pub fn search_id(self) -> egui::Id {
+        egui::Id::unique(("page_search", self.key()))
     }
 }
 
@@ -257,6 +260,23 @@ pub struct HistoryState {
     pub loading: bool,
     pub loaded: bool,
     pub error: Option<String>,
+    pub query: String,
+}
+
+/// State for the optional GitHub application update check.
+#[derive(Default)]
+pub struct AppUpdateState {
+    pub status: AppUpdateStatus,
+    /// Version the user dismissed in the startup banner.
+    pub dismissed: Option<String>,
+}
+
+/// Offered after a successful uninstall so the user can inspect matching
+/// leftover folders. It never selects or removes anything by itself.
+#[derive(Debug, Clone)]
+pub struct LeftoverScanOffer {
+    pub app_name: String,
+    pub query: String,
 }
 
 pub enum Msg {
@@ -266,10 +286,13 @@ pub enum Msg {
     Leftovers(Result<Vec<Leftover>, String>),
     Cleanup(Result<Vec<CleanupTarget>, String>),
     Updates(Result<UpdateResult, String>),
+    AppUpdate(Result<AppUpdateCheck, AppUpdateError>),
+    SystemTheme(egui::Theme),
     History(Result<Vec<HistoryEntry>, String>),
     Action {
         page: Page,
         label: String,
+        leftover_offer: Option<LeftoverScanOffer>,
         result: Result<String, String>,
     },
 }
@@ -460,7 +483,7 @@ impl PendingAction {
                     .to_string()
             }
             Self::ResetSettings => {
-                "Safety options return to their defaults. Your history and files stay unchanged."
+                "Safety options and appearance return to their defaults. Your history and files stay unchanged."
                     .to_string()
             }
         }
@@ -503,17 +526,25 @@ pub struct TuxApp {
     pub leftovers: LeftoverState,
     pub cleanup: CleanupState,
     pub updates: UpdateState,
+    pub app_update: AppUpdateState,
     pub history: HistoryState,
     pub dialog: Option<Dialog>,
     pub toast: Option<Toast>,
+    pub leftover_offer: Option<LeftoverScanOffer>,
     pub busy: usize,
     pub env_summary: String,
     pub pm_summary: String,
     pub privilege_summary: String,
     pub icons: IconCache,
-    style_applied: bool,
+    applied_theme: Option<egui::Theme>,
+    system_theme: egui::Theme,
+    system_theme_checking: bool,
+    last_system_theme_check: Instant,
     icon_sent: bool,
     shown_page: Option<Page>,
+    pending_search_focus: Option<Page>,
+    /// Set when a fresh leftover scan is requested while one is already running.
+    leftover_rescan_pending: bool,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     ctx: egui::Context,
@@ -524,6 +555,12 @@ impl TuxApp {
         let settings = Settings::load();
         let page = Page::from_key(&settings.last_page).unwrap_or(Page::Applications);
         let env = environment();
+        let system_theme = if settings.theme == ThemeMode::System {
+            detect_system_theme()
+        } else {
+            egui::Theme::Light
+        };
+        let active_theme = settings.theme.resolve(system_theme);
         let (tx, rx) = channel();
         let mut app = Self {
             page,
@@ -534,9 +571,11 @@ impl TuxApp {
             leftovers: LeftoverState::default(),
             cleanup: CleanupState::default(),
             updates: UpdateState::default(),
+            app_update: AppUpdateState::default(),
             history: HistoryState::default(),
             dialog: None,
             toast: None,
+            leftover_offer: None,
             busy: 0,
             env_summary: env.summary(),
             pm_summary: env
@@ -549,15 +588,72 @@ impl TuxApp {
                 _ => "Unavailable".to_string(),
             },
             icons: IconCache::new(),
-            style_applied: false,
+            applied_theme: None,
+            system_theme,
+            system_theme_checking: false,
+            last_system_theme_check: Instant::now(),
             icon_sent: false,
             shown_page: None,
+            pending_search_focus: None,
+            leftover_rescan_pending: false,
             tx,
             rx,
             ctx: cc.egui_ctx.clone(),
         };
-        app.apply_style();
+        install_fonts(&app.ctx);
+        app.apply_style(active_theme);
+        if app.settings.check_updates_on_startup {
+            app.start_app_update_check();
+        }
         app
+    }
+
+    fn desired_theme(&self) -> egui::Theme {
+        self.settings.theme.resolve(self.system_theme)
+    }
+
+    /// Change the persisted theme preference and apply it immediately.
+    pub(crate) fn set_theme_mode(&mut self, mode: ThemeMode) {
+        if self.settings.theme == mode {
+            return;
+        }
+        self.settings.theme = mode;
+        self.settings.save();
+        if mode == ThemeMode::System {
+            // Ask for a fresh desktop theme reading right away.
+            self.spawn_system_theme_check();
+        }
+        let theme = self.desired_theme();
+        self.apply_style(theme);
+        self.ctx.request_repaint();
+    }
+
+    fn spawn_system_theme_check(&mut self) {
+        if self.system_theme_checking {
+            return;
+        }
+        self.system_theme_checking = true;
+        self.last_system_theme_check = Instant::now();
+        self.spawn(|| Msg::SystemTheme(detect_system_theme()));
+    }
+
+    fn poll_system_theme(&mut self) {
+        if self.settings.theme != ThemeMode::System || self.system_theme_checking {
+            return;
+        }
+        if self.last_system_theme_check.elapsed() < Duration::from_secs(3) {
+            return;
+        }
+        self.spawn_system_theme_check();
+    }
+
+    pub fn start_app_update_check(&mut self) {
+        if self.app_update.status.is_checking() {
+            return;
+        }
+        self.app_update.status = AppUpdateStatus::Checking;
+        self.spawn(|| Msg::AppUpdate(check_app_update()));
+        self.ctx.request_repaint();
     }
 
     fn spawn<F>(&self, job: F)
@@ -587,6 +683,73 @@ impl TuxApp {
             kind,
             at: Instant::now(),
         });
+    }
+
+    /// Ask the currently rendered search field to take focus this frame.
+    pub(crate) fn take_search_focus(&mut self, page: Page) -> bool {
+        if self.pending_search_focus == Some(page) {
+            self.pending_search_focus = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn search_query(&self, page: Page) -> Option<&str> {
+        match page {
+            Page::Applications => Some(&self.apps.query),
+            Page::Startup => Some(&self.startup.query),
+            Page::Extensions => Some(&self.extensions.query),
+            Page::Leftovers => Some(&self.leftovers.query),
+            Page::History => Some(&self.history.query),
+            Page::Cleanup | Page::Updates | Page::Settings => None,
+        }
+    }
+
+    fn clear_search(&mut self, page: Page) {
+        match page {
+            Page::Applications => self.apps.query.clear(),
+            Page::Startup => self.startup.query.clear(),
+            Page::Extensions => self.extensions.query.clear(),
+            Page::Leftovers => self.leftovers.query.clear(),
+            Page::History => self.history.query.clear(),
+            Page::Cleanup | Page::Updates | Page::Settings => {}
+        }
+    }
+
+    /// Ctrl+F focuses the current page's search field and selects its text.
+    /// Escape clears the filter from either the focused field or an active
+    /// query, then gives up keyboard focus. An open dialog takes priority.
+    fn handle_search_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let page = self.page;
+        let ctrl_f = ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::F));
+        if ctrl_f && page.has_search() {
+            self.pending_search_focus = Some(page);
+            ctx.request_repaint();
+        }
+
+        if !page.has_search() || !ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        let id = page.search_id();
+        let focused = ctx.memory(|memory| memory.has_focus(id));
+        let active = self
+            .search_query(page)
+            .map(|query| !query.is_empty())
+            .unwrap_or(false);
+        if focused || active {
+            self.pending_search_focus = None;
+            self.clear_search(page);
+            ctx.memory_mut(|memory| memory.surrender_focus(id));
+            if let Some(mut state) = egui::widgets::text_edit::TextEditState::load(ctx, id) {
+                state.cursor.set_char_range(None);
+                state.store(ctx, id);
+            }
+            ctx.request_repaint();
+        }
     }
 
     // -- scanning ---------------------------------------------------------
@@ -621,8 +784,12 @@ impl TuxApp {
 
     pub fn start_leftover_scan(&mut self) {
         if self.leftovers.loading {
+            // A scan is already running. Remember that its result is stale and
+            // start another one as soon as it finishes.
+            self.leftover_rescan_pending = true;
             return;
         }
+        self.leftover_rescan_pending = false;
         self.leftovers.loading = true;
         self.leftovers.error = None;
         self.spawn(move || Msg::Leftovers(Ok(crate::leftovers::scan_leftovers())));
@@ -735,14 +902,29 @@ impl TuxApp {
     fn run_action(&mut self, action: PendingAction, password: Option<String>) {
         self.dialog = None;
         self.busy += 1;
+        if matches!(&action, PendingAction::Uninstall(_)) {
+            // An offer from an earlier removal should not outlive a new attempt.
+            self.leftover_offer = None;
+        }
         let settings = self.settings.clone();
         self.spawn(move || {
             let page = action.page();
             let label = action.success_label().to_string();
+            let leftover_offer = match &action {
+                PendingAction::Uninstall(app) => Some(LeftoverScanOffer {
+                    app_name: app.name.clone(),
+                    query: crate::packages::leftover_search_query(
+                        app.package.as_deref(),
+                        &app.name,
+                    ),
+                }),
+                _ => None,
+            };
             let result = execute_action(action, &settings, password.as_deref());
             Msg::Action {
                 page,
                 label,
+                leftover_offer,
                 result,
             }
         });
@@ -750,7 +932,8 @@ impl TuxApp {
 
     fn reset_settings(&mut self) {
         self.settings.reset();
-        self.style_applied = false;
+        self.app_update.dismissed = None;
+        self.apply_style(self.desired_theme());
         self.dialog = None;
         self.toast("Settings reset.", ToastKind::Success);
         self.start_apps_scan();
@@ -767,6 +950,8 @@ impl TuxApp {
             Msg::Leftovers(_) => self.leftovers.loading = false,
             Msg::Cleanup(_) => self.cleanup.loading = false,
             Msg::Updates(_) => self.updates.loading = false,
+            Msg::AppUpdate(_) => {}
+            Msg::SystemTheme(_) => {}
             Msg::History(_) => self.history.loading = false,
             Msg::Action { .. } => {}
         }
@@ -797,17 +982,22 @@ impl TuxApp {
                 }
                 Err(err) => self.extensions.error = Some(err),
             },
-            Msg::Leftovers(result) => match result {
-                Ok(items) => {
-                    self.leftovers
-                        .selected
-                        .retain(|key| items.iter().any(|item| &item.key == key));
-                    self.leftovers.items = items;
-                    self.leftovers.error = None;
-                    self.leftovers.loaded = true;
+            Msg::Leftovers(result) => {
+                match result {
+                    Ok(items) => {
+                        self.leftovers
+                            .selected
+                            .retain(|key| items.iter().any(|item| &item.key == key));
+                        self.leftovers.items = items;
+                        self.leftovers.error = None;
+                        self.leftovers.loaded = true;
+                    }
+                    Err(err) => self.leftovers.error = Some(err),
                 }
-                Err(err) => self.leftovers.error = Some(err),
-            },
+                if self.leftover_rescan_pending {
+                    self.start_leftover_scan();
+                }
+            }
             Msg::Cleanup(result) => match result {
                 Ok(targets) => {
                     self.cleanup
@@ -829,6 +1019,26 @@ impl TuxApp {
                 }
                 Err(err) => self.updates.error = Some(err),
             },
+            Msg::AppUpdate(result) => {
+                self.app_update.status = match result {
+                    Ok(check) if check.update_available => AppUpdateStatus::Available {
+                        current: check.current,
+                        latest: check.latest,
+                        url: check.release_url,
+                    },
+                    Ok(check) => AppUpdateStatus::UpToDate {
+                        current: check.current,
+                    },
+                    Err(error) => AppUpdateStatus::Failed(error),
+                };
+            }
+            Msg::SystemTheme(theme) => {
+                self.system_theme_checking = false;
+                if self.settings.theme == ThemeMode::System {
+                    self.system_theme = theme;
+                    self.ctx.request_repaint();
+                }
+            }
             Msg::History(result) => match result {
                 Ok(entries) => {
                     self.history.entries = entries;
@@ -840,11 +1050,15 @@ impl TuxApp {
             Msg::Action {
                 page,
                 label,
+                leftover_offer,
                 result,
             } => {
                 self.busy = self.busy.saturating_sub(1);
                 match result {
                     Ok(detail) => {
+                        if page == Page::Applications && leftover_offer.is_some() {
+                            self.leftover_offer = leftover_offer;
+                        }
                         let text = if detail.trim().is_empty() {
                             label
                         } else {
@@ -869,58 +1083,15 @@ impl TuxApp {
 
     // -- styling ----------------------------------------------------------
 
-    fn apply_style(&mut self) {
-        if self.style_applied {
+    fn apply_style(&mut self, theme: egui::Theme) {
+        if self.applied_theme == Some(theme) {
             return;
         }
-        self.style_applied = true;
+        self.applied_theme = Some(theme);
         let ctx = &self.ctx;
-        install_fonts(ctx);
-        let mut visuals = egui::Visuals::light();
-        visuals.panel_fill = Color32::from_rgb(246, 244, 240);
-        visuals.window_fill = Color32::WHITE;
-        visuals.extreme_bg_color = Color32::from_rgb(239, 235, 228);
-        visuals.faint_bg_color = Color32::from_rgb(241, 237, 231);
-        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(35, 33, 30));
-        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(74, 70, 64));
-        visuals.widgets.inactive.weak_bg_fill = Color32::WHITE;
-        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(221, 216, 207));
-        visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(246, 242, 234);
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(246, 242, 234);
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(197, 189, 176));
-        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, Color32::from_rgb(26, 25, 22));
-        visuals.widgets.hovered.expansion = 0.5;
-        visuals.widgets.active.weak_bg_fill = ACCENT;
-        visuals.widgets.active.bg_fill = ACCENT;
-        visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-        visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::from_rgb(35, 33, 30));
-        visuals.window_stroke = Stroke::new(1.0, Color32::from_rgb(216, 211, 202));
-        visuals.selection.bg_fill = ACCENT.gamma_multiply(0.24);
-        visuals.selection.stroke = Stroke::new(1.0, ACCENT);
-        visuals.hyperlink_color = accent_text_of(false);
-        visuals.widgets.noninteractive.corner_radius = CornerRadius::same(8);
-        visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
-        visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
-        visuals.widgets.active.corner_radius = CornerRadius::same(8);
-        visuals.menu_corner_radius = CornerRadius::same(10);
-        visuals.window_corner_radius = CornerRadius::same(14);
-        visuals.window_shadow = egui::epaint::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_black_alpha(45),
-        };
-        visuals.popup_shadow = egui::epaint::Shadow {
-            offset: [0, 5],
-            blur: 18,
-            spread: 0,
-            color: Color32::from_black_alpha(35),
-        };
-        let theme = egui::Theme::Light;
-        ctx.set_theme(theme);
-        ctx.set_visuals_of(theme, visuals);
-
+        let colors = palette(theme == egui::Theme::Dark);
         let mut style = (*ctx.style_of(theme)).clone();
+        style.visuals = colors.visuals();
         style.animation_time = 0.14;
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
@@ -946,17 +1117,15 @@ impl TuxApp {
             FontId::new(12.0, egui::FontFamily::Monospace),
         );
         ctx.set_style_of(theme, style);
+        ctx.set_theme(theme);
+        ctx.request_repaint();
     }
 
     // -- top level UI -----------------------------------------------------
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        let dark = ui.visuals().dark_mode;
-        let fill = if dark {
-            Color32::from_rgb(13, 14, 16)
-        } else {
-            Color32::from_rgb(239, 236, 230)
-        };
+        let colors = ui_palette(ui);
+        let fill = colors.sidebar;
         egui::Panel::left("sidebar")
             .exact_size(226.0)
             .resizable(false)
@@ -1010,7 +1179,8 @@ impl TuxApp {
                     ui.horizontal(|ui| {
                         let (rect, _) =
                             ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                        ui.painter().circle_filled(rect.center(), 3.5, SUCCESS);
+                        let success = ui_palette(ui).success;
+                        ui.painter().circle_filled(rect.center(), 3.5, success);
                         ui.label(
                             RichText::new("Runs locally. No telemetry.")
                                 .size(10.5)
@@ -1033,17 +1203,17 @@ impl TuxApp {
     /// instead of looking like a coloured web button.
     fn nav_item(&mut self, ui: &mut egui::Ui, page: Page) -> bool {
         let selected = self.page == page;
-        let dark = ui.visuals().dark_mode;
+        let colors = ui_palette(ui);
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::click());
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if selected || response.hovered() {
             let fill = if selected {
-                ACCENT.gamma_multiply(if dark { 0.22 } else { 0.11 })
-            } else if dark {
-                Color32::from_white_alpha(7)
+                colors
+                    .accent
+                    .gamma_multiply(if colors.dark { 0.24 } else { 0.12 })
             } else {
-                Color32::from_black_alpha(5)
+                colors.elevated
             };
             ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
         }
@@ -1052,14 +1222,13 @@ impl TuxApp {
                 rect.left_top() + egui::vec2(0.0, 8.5),
                 egui::vec2(3.0, 17.0),
             );
-            ui.painter().rect_filled(bar, CornerRadius::same(2), ACCENT);
+            ui.painter()
+                .rect_filled(bar, CornerRadius::same(2), colors.accent);
         }
         let color = if selected {
             accent_text(ui)
-        } else if response.hovered() {
-            ui.visuals().strong_text_color()
         } else {
-            ui.visuals().text_color()
+            colors.text
         };
         let icon_rect = egui::Rect::from_center_size(
             egui::pos2(rect.left() + 22.0, rect.center().y),
@@ -1129,20 +1298,79 @@ impl TuxApp {
                 });
                 ui.add_space(16.0);
                 let y = ui.cursor().top();
-                ui.painter().hline(
-                    ui.max_rect().x_range(),
-                    y,
-                    Stroke::new(
-                        1.0,
-                        if ui.visuals().dark_mode {
-                            Color32::from_rgb(34, 36, 41)
-                        } else {
-                            Color32::from_rgb(230, 226, 219)
-                        },
-                    ),
-                );
+                let border = ui_palette(ui).border;
+                ui.painter()
+                    .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, border));
                 ui.add_space(1.0);
             });
+    }
+
+    /// A subtle, dismissible banner shown when startup checks are enabled and
+    /// a newer release exists. It never downloads or changes anything.
+    fn app_update_banner(&mut self, ui: &mut egui::Ui) {
+        if !self.settings.check_updates_on_startup {
+            return;
+        }
+        let Some((current, latest, url)) = self.app_update.status.available() else {
+            return;
+        };
+        if self.app_update.dismissed.as_deref() == Some(latest) {
+            return;
+        }
+        let current = display_version(current);
+        let latest = display_version(latest);
+        let url = url.to_string();
+        let mut dismiss = false;
+        let mut open = false;
+        centered_content(ui, 1080.0, |ui| {
+            let colors = ui_palette(ui);
+            egui::Frame::new()
+                .fill(colors.banner_fill)
+                .stroke(Stroke::new(1.0, colors.border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (bar, _) =
+                            ui.allocate_exact_size(egui::vec2(3.0, 24.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(bar, CornerRadius::same(2), colors.accent);
+                        ui.add_space(7.0);
+                        ui.vertical(|ui| {
+                            ui.label(strong_text(
+                                format!("TuxUninstaller {} is available", latest),
+                                13.0,
+                            ));
+                            ui.label(
+                                RichText::new(format!(
+                                    "You are using {}. Nothing is downloaded automatically.",
+                                    current
+                                ))
+                                .size(11.5)
+                                .color(colors.text_muted),
+                            );
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if subtle_button(ui, "Dismiss").clicked() {
+                                dismiss = true;
+                            }
+                            if link(ui, "View release").clicked() {
+                                open = true;
+                            }
+                        });
+                    });
+                });
+        });
+        if dismiss {
+            self.app_update.dismissed = Some(latest);
+        }
+        if open {
+            if let Err(err) = open_url(&url) {
+                self.toast(err, ToastKind::Error);
+            }
+        }
+        ui.add_space(10.0);
     }
 
     fn toast_overlay(&mut self, ctx: &egui::Context) {
@@ -1153,20 +1381,12 @@ impl TuxApp {
             self.toast = None;
             return;
         }
-        let dark = ctx.theme() == egui::Theme::Dark;
-        let fill = if dark {
-            Color32::from_rgb(30, 32, 37)
-        } else {
-            Color32::WHITE
-        };
-        let stroke = if dark {
-            Color32::from_rgb(55, 59, 66)
-        } else {
-            Color32::from_rgb(226, 222, 214)
-        };
+        let colors = palette(ctx.theme() == egui::Theme::Dark);
+        let fill = colors.overlay_fill;
+        let stroke = colors.border;
         let dot = match toast.kind {
-            ToastKind::Success => SUCCESS,
-            ToastKind::Error => DANGER,
+            ToastKind::Success => colors.success,
+            ToastKind::Error => colors.danger,
         };
         let text = toast.text.clone();
         egui::Area::new(egui::Id::unique("toast"))
@@ -1182,7 +1402,7 @@ impl TuxApp {
                         offset: [0, 6],
                         blur: 22,
                         spread: 0,
-                        color: Color32::from_black_alpha(if dark { 110 } else { 40 }),
+                        color: egui::Color32::from_black_alpha(colors.shadow_alpha),
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -1201,29 +1421,17 @@ impl TuxApp {
         let Some(dialog) = self.dialog.take() else {
             return;
         };
-        let dark = ctx.theme() == egui::Theme::Dark;
-        let fill = if dark {
-            Color32::from_rgb(28, 30, 35)
-        } else {
-            Color32::WHITE
-        };
+        let colors = palette(ctx.theme() == egui::Theme::Dark);
         let frame = egui::Frame::new()
-            .fill(fill)
-            .stroke(Stroke::new(
-                1.0,
-                if dark {
-                    Color32::from_rgb(58, 62, 69)
-                } else {
-                    Color32::from_rgb(223, 218, 210)
-                },
-            ))
+            .fill(colors.overlay_fill)
+            .stroke(Stroke::new(1.0, colors.border))
             .corner_radius(CornerRadius::same(14))
             .inner_margin(Margin::same(22))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 10],
                 blur: 34,
                 spread: 0,
-                color: Color32::from_black_alpha(if dark { 120 } else { 45 }),
+                color: egui::Color32::from_black_alpha(colors.shadow_alpha.saturating_add(10)),
             });
 
         match dialog {
@@ -1301,10 +1509,11 @@ impl TuxApp {
                         submitted = true;
                     }
                     if input.is_empty() {
+                        let warning = ui_palette(ui).warning;
                         ui.label(
                             RichText::new("A password is required.")
                                 .small()
-                                .color(WARNING),
+                                .color(warning),
                         );
                     }
                     ui.add_space(14.0);
@@ -1365,12 +1574,14 @@ impl eframe::App for TuxApp {
                 crate::app_icon(),
             ))));
         }
-        self.apply_style();
         self.icons.begin_frame();
         while let Ok(message) = self.rx.try_recv() {
             self.handle(message);
         }
+        self.poll_system_theme();
+        self.apply_style(self.desired_theme());
         self.ensure_page_loaded(self.page);
+        self.handle_search_shortcuts(&ctx);
 
         self.sidebar(ui);
         self.header(ui);
@@ -1382,6 +1593,7 @@ impl eframe::App for TuxApp {
                     .inner_margin(Margin::symmetric(26, 18)),
             )
             .show(ui, |ui| {
+                self.app_update_banner(ui);
                 let mut scroll = egui::ScrollArea::vertical()
                     .id_salt(("page_scroll", self.page.key()))
                     .auto_shrink([false, false]);
@@ -1412,9 +1624,14 @@ impl eframe::App for TuxApp {
             || self.leftovers.loading
             || self.cleanup.loading
             || self.updates.loading
+            || self.app_update.status.is_checking()
             || self.history.loading;
         if busy || self.toast.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if self.settings.theme == ThemeMode::System {
+            // The desktop can switch between light and dark at any time.
+            ctx.request_repaint_after(Duration::from_secs(3));
         }
     }
 }

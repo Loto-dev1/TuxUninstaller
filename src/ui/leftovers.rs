@@ -3,8 +3,9 @@
 use eframe::egui;
 use egui::{Align, Layout, RichText};
 
-use crate::app::{PendingAction, TuxApp, ACCENT, WARNING};
+use crate::app::{Page, PendingAction, TuxApp};
 use crate::leftovers::{leftover_summary, Leftover};
+use crate::theme::ui_palette;
 use crate::ui::common::{
     action_bar_frame, card, check_box, danger_button, dim, empty_state, error_banner, icon_tile,
     loading, muted, note, pill, primary_button, search_box, small, strong_text, subtle_button,
@@ -14,8 +15,16 @@ use crate::util::human_size;
 
 impl TuxApp {
     pub(crate) fn ui_leftovers(&mut self, ui: &mut egui::Ui) {
+        let search_focus = self.take_search_focus(Page::Leftovers);
         ui.horizontal(|ui| {
-            search_box(ui, &mut self.leftovers.query, "Search folders...", 300.0);
+            search_box(
+                ui,
+                Page::Leftovers.search_id(),
+                &mut self.leftovers.query,
+                "Search folders...",
+                300.0,
+                search_focus,
+            );
             ui.add_space(4.0);
             let next = switch(ui, self.leftovers.show_all);
             if next != self.leftovers.show_all {
@@ -78,12 +87,7 @@ impl TuxApp {
             .iter()
             .enumerate()
             .filter(|(_, item)| show_all || item.likely_orphan)
-            .filter(|(_, item)| {
-                query.is_empty()
-                    || format!("{} {} {}", item.name, item.kind, item.path)
-                        .to_lowercase()
-                        .contains(&query)
-            })
+            .filter(|(_, item)| item_matches(item, &query))
             .map(|(index, _)| index)
             .collect();
 
@@ -94,6 +98,17 @@ impl TuxApp {
                     self.icons.logo(ui.ctx()).as_ref(),
                     "Nothing left behind",
                     "No user data folders without a matching application were found.",
+                );
+            } else if !query.is_empty() {
+                empty_state(
+                    ui,
+                    self.icons.logo(ui.ctx()).as_ref(),
+                    "No matching folders",
+                    if self.leftovers.show_all {
+                        "Try a different search term."
+                    } else {
+                        "Nothing matches this search. Folders that may still be in use are hidden; enable the option above to inspect them."
+                    },
                 );
             } else {
                 empty_state(
@@ -126,6 +141,28 @@ impl TuxApp {
             }
         }
     }
+}
+
+/// Search folder names and paths, with a compact fallback so `foo-bar` also
+/// matches `FooBar` and reverse-DNS paths keep working.
+fn item_matches(item: &Leftover, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    let haystack = format!("{} {} {}", item.name, item.kind, item.path).to_lowercase();
+    if haystack.contains(query) {
+        return true;
+    }
+    let compact_query = compact(query);
+    !compact_query.is_empty() && compact(&haystack).contains(&compact_query)
+}
+
+fn compact(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(|ch| ch.to_lowercase())
+        .collect()
 }
 
 fn action_bar(ui: &mut egui::Ui, app: &mut TuxApp, selected: &[Leftover]) {
@@ -168,6 +205,12 @@ fn leftover_card(
 ) -> Option<bool> {
     let mut value = None;
     card(ui, |ui| {
+        let colors = ui_palette(ui);
+        let tag_color = if item.likely_orphan {
+            colors.accent
+        } else {
+            colors.warning
+        };
         ui.horizontal(|ui| {
             let next = check_box(ui, checked);
             if next != checked {
@@ -179,13 +222,9 @@ fn leftover_card(
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(strong_text(&item.name, 14.5));
-                    tag(
-                        ui,
-                        &item.kind,
-                        if item.likely_orphan { ACCENT } else { WARNING },
-                    );
+                    tag(ui, &item.kind, tag_color);
                     if !item.likely_orphan {
-                        pill(ui, "May be in use", WARNING);
+                        pill(ui, "May be in use", colors.warning);
                     }
                 });
                 dim(ui, leftover_summary(item));

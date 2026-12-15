@@ -1,17 +1,46 @@
 //! Settings page.
 
 use eframe::egui;
-use egui::{Align, Layout, RichText};
+use egui::{Align, Color32, Layout, RichText};
 
 use crate::app::{open_known_folder, Dialog, PendingAction, TuxApp};
+use crate::app_updates::{display_version, AppUpdateStatus};
+use crate::theme::{ui_palette, ThemeMode};
 use crate::ui::common::{
-    card, dim, icon_tile, muted, note, section_title, small, strong_text, subtle_button, switch,
+    card, dim, icon_tile, link, muted, note, section_title, segmented, small, strong_text,
+    subtle_button, switch,
 };
 
 impl TuxApp {
     pub(crate) fn ui_settings(&mut self, ui: &mut egui::Ui) {
         let mut rescan_apps = false;
         let mut reset_requested = false;
+        let mut theme_changed: Option<ThemeMode> = None;
+        let mut check_updates = false;
+        let mut open_release: Option<String> = None;
+
+        section_title(
+            ui,
+            "Appearance",
+            "Choose how TuxUninstaller looks. System follows your desktop's color scheme.",
+        );
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(strong_text("Theme", 13.5));
+                    dim(
+                        ui,
+                        "System reads the XDG desktop portal color scheme, with a GTK fallback.",
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let options = ThemeMode::ALL.map(|mode| (mode, mode.label()));
+                    if let Some(chosen) = segmented(ui, self.settings.theme, &options) {
+                        theme_changed = Some(chosen);
+                    }
+                });
+            });
+        });
 
         section_title(
             ui,
@@ -85,6 +114,53 @@ impl TuxApp {
             });
         });
 
+        section_title(
+            ui,
+            "App Updates",
+            "Optional GitHub release check. TuxUninstaller never downloads or installs updates automatically.",
+        );
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(strong_text("Manual update check", 13.5));
+                    dim(
+                        ui,
+                        "Reads the latest public release from GitHub using your network connection.",
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let checking = self.app_update.status.is_checking();
+                    if subtle_button(
+                        ui,
+                        if checking {
+                            "Checking..."
+                        } else {
+                            "Check for updates now"
+                        },
+                    )
+                    .clicked()
+                        && !checking
+                    {
+                        check_updates = true;
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            let status = self.app_update.status.clone();
+            if let Some(url) = update_status_row(ui, &status) {
+                open_release = Some(url);
+            }
+            ui.separator();
+            if toggle_row(
+                ui,
+                &mut self.settings.check_updates_on_startup,
+                "Automatically check for updates on startup",
+                "If a newer release exists, show a subtle dismissible banner. Nothing is downloaded or installed automatically.",
+            ) {
+                self.settings.save();
+            }
+        });
+
         section_title(ui, "System", "Detected distribution and packaging tools.");
         card(ui, |ui| {
             egui::Grid::new("system_info")
@@ -148,7 +224,10 @@ impl TuxApp {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(strong_text("Reset settings", 13.5));
-                    dim(ui, "Restore safety options to their defaults.");
+                    dim(
+                        ui,
+                        "Restore safety options and appearance to their defaults.",
+                    );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if subtle_button(ui, "Reset").clicked() {
@@ -174,7 +253,7 @@ impl TuxApp {
             });
             ui.add_space(8.0);
             ui.label(
-                "System-critical packages, dependencies and entries that cannot be mapped to a package are read-only. Personal files go to the trash by default. No telemetry and no network service.",
+                "System-critical packages, dependencies and entries that cannot be mapped to a package are read-only. Personal files go to the trash by default. No telemetry. The optional GitHub update check only runs when you ask or enable it.",
             );
             ui.add_space(6.0);
             note(
@@ -183,19 +262,102 @@ impl TuxApp {
             );
         });
 
+        if let Some(mode) = theme_changed {
+            self.set_theme_mode(mode);
+        }
+        if check_updates {
+            self.start_app_update_check();
+        }
+        if let Some(url) = open_release {
+            if let Err(err) = crate::util::open_url(&url) {
+                self.toast(err, crate::app::ToastKind::Error);
+            }
+        }
         if rescan_apps {
             self.start_apps_scan();
         }
         if reset_requested {
             self.dialog = Some(Dialog::Confirm {
                 title: "Reset settings?".to_string(),
-                body: "Safety options return to their defaults. Your history and files stay unchanged.".to_string(),
+                body: "Safety options and appearance return to their defaults. Your history and files stay unchanged.".to_string(),
                 confirm: "Reset".to_string(),
                 destructive: false,
                 action: PendingAction::ResetSettings,
             });
         }
     }
+}
+
+fn update_status_row(ui: &mut egui::Ui, status: &AppUpdateStatus) -> Option<String> {
+    let colors = ui_palette(ui);
+    match status {
+        AppUpdateStatus::Idle => {
+            dim(ui, "Not checked yet in this session.");
+            None
+        }
+        AppUpdateStatus::Checking => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(
+                    RichText::new("Checking GitHub for the latest release...")
+                        .size(12.5)
+                        .color(colors.text_muted),
+                );
+            });
+            None
+        }
+        AppUpdateStatus::UpToDate { current } => {
+            ui.horizontal(|ui| {
+                status_dot(ui, colors.success);
+                ui.label(
+                    RichText::new(format!(
+                        "You are up to date ({}).",
+                        display_version(current)
+                    ))
+                    .size(12.5),
+                );
+            });
+            None
+        }
+        AppUpdateStatus::Available {
+            current,
+            latest,
+            url,
+        } => {
+            let mut open = None;
+            ui.horizontal_wrapped(|ui| {
+                status_dot(ui, colors.accent);
+                ui.label(
+                    RichText::new(format!(
+                        "Version {} is available. You have {}.",
+                        display_version(latest),
+                        display_version(current)
+                    ))
+                    .size(12.5),
+                );
+                if link(ui, "View on GitHub Releases").clicked() {
+                    open = Some(url.clone());
+                }
+            });
+            open
+        }
+        AppUpdateStatus::Failed(error) => {
+            ui.horizontal_wrapped(|ui| {
+                status_dot(ui, colors.warning);
+                ui.label(
+                    RichText::new(error.message())
+                        .size(12.5)
+                        .color(colors.text_muted),
+                );
+            });
+            None
+        }
+    }
+}
+
+fn status_dot(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.5, color);
 }
 
 fn toggle_row(ui: &mut egui::Ui, value: &mut bool, title: &str, description: &str) -> bool {
@@ -208,11 +370,7 @@ fn toggle_row(ui: &mut egui::Ui, value: &mut bool, title: &str, description: &st
     let hover = ui
         .ctx()
         .animate_bool_with_time(row_id.with("hover"), hovered, 0.12);
-    let tint = if ui.visuals().dark_mode {
-        egui::Color32::from_white_alpha((7.0 * hover) as u8)
-    } else {
-        egui::Color32::from_black_alpha((4.0 * hover) as u8)
-    };
+    let tint = ui_palette(ui).elevated.gamma_multiply(hover);
     let inner = egui::Frame::new()
         .fill(tint)
         .corner_radius(egui::CornerRadius::same(8))

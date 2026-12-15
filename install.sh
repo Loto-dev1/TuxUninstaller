@@ -23,7 +23,7 @@ if [ -z "$SOURCE" ]; then
 fi
 if [ -z "$SOURCE" ] || [ ! -f "$SOURCE" ]; then
     say "No AppImage found. Build one with ./build-appimage.sh or pass its path:"
-    say "  ./install.sh dist/TuxUninstaller-2.0.0-x86_64.AppImage"
+    say "  ./install.sh dist/TuxUninstaller-2.0.0-beta.3-x86_64.AppImage"
     exit 1
 fi
 

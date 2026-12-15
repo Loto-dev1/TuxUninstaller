@@ -1,10 +1,11 @@
 //! Extensions page.
 
 use eframe::egui;
-use egui::{Align, Color32, Layout};
+use egui::{Align, Layout};
 
-use crate::app::{PendingAction, TuxApp, SUCCESS};
+use crate::app::{Page, PendingAction, TuxApp};
 use crate::extensions::{ExtensionEntry, ExtensionKind};
+use crate::theme::ui_palette;
 use crate::ui::common::{
     card, danger_button, dim, empty_state, error_banner, icon_tile, loading, note, pill,
     primary_button, search_box, small, strong_text, subtle_button, tag,
@@ -12,12 +13,15 @@ use crate::ui::common::{
 
 impl TuxApp {
     pub(crate) fn ui_extensions(&mut self, ui: &mut egui::Ui) {
+        let search_focus = self.take_search_focus(Page::Extensions);
         ui.horizontal(|ui| {
             search_box(
                 ui,
+                Page::Extensions.search_id(),
                 &mut self.extensions.query,
                 "Search extensions...",
                 320.0,
+                search_focus,
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 dim(ui, format!("{} extensions", self.extensions.items.len()));
@@ -125,6 +129,7 @@ fn extension_card(
     let mut toggle = false;
     let mut remove = false;
     card(ui, |ui| {
+        let colors = ui_palette(ui);
         ui.horizontal(|ui| {
             icon_tile(ui, texture, &entry.name, 38.0);
             ui.add_space(2.0);
@@ -137,16 +142,16 @@ fn extension_card(
                         ui,
                         &format!("{} · {}", entry.source, entry.scope.label()),
                         if entry.kind == ExtensionKind::Gnome {
-                            Color32::from_rgb(100, 122, 152)
+                            colors.info
                         } else {
-                            Color32::from_rgb(138, 112, 158)
+                            colors.violet
                         },
                     );
                     if entry.kind == ExtensionKind::Gnome {
                         if entry.enabled {
-                            pill(ui, "Enabled", SUCCESS);
+                            pill(ui, "Enabled", colors.success);
                         } else {
-                            pill(ui, "Disabled", Color32::from_rgb(136, 132, 124));
+                            pill(ui, "Disabled", colors.neutral);
                         }
                     }
                 });

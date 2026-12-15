@@ -63,6 +63,137 @@ pub struct ScanResult {
     pub warnings: Vec<String>,
 }
 
+const LEFTOVER_PACKAGING_SUFFIXES: &[&str] = &[
+    "appimage", "desktop", "launcher", "binary", "bin", "git", "svn", "hg", "nightly", "stable",
+    "beta", "alpha", "dev", "debug", "dbg", "x86", "amd64", "aarch64", "arm64", "noarch", "linux",
+    "app",
+];
+
+/// Turn a package id or display name into a forgiving search term for folders
+/// left behind in the user's home. Reverse-DNS ids keep only the application
+/// component, packaging suffixes and trailing versions are removed, and
+/// punctuation becomes a single hyphen.
+fn normalize_leftover_term(raw: &str) -> String {
+    let mut value = raw.trim().to_lowercase();
+    if value.is_empty() {
+        return String::new();
+    }
+
+    // Flatpak and reverse-DNS ids: com.example.App -> App. Version strings
+    // such as `foo-1.2.3` also contain dots, so every component has to look
+    // like a name (start with a letter) before the prefix is dropped.
+    if looks_like_reverse_dns(&value) {
+        if let Some(last) = value.rsplit('.').find(|part| !part.is_empty()) {
+            value = last.to_string();
+        }
+    }
+
+    let mut term = String::with_capacity(value.len());
+    let mut last_was_separator = true;
+    for ch in value.chars() {
+        if ch.is_alphanumeric() {
+            term.push(ch);
+            last_was_separator = false;
+        } else if !last_was_separator {
+            term.push('-');
+            last_was_separator = true;
+        }
+    }
+    while term.ends_with('-') {
+        term.pop();
+    }
+    if term.is_empty() {
+        return term;
+    }
+
+    // Strip packaging suffixes repeatedly, but never the complete name.
+    loop {
+        let mut next = None;
+        for suffix in LEFTOVER_PACKAGING_SUFFIXES {
+            let needle = format!("-{suffix}");
+            if term.ends_with(&needle) && term.len() > needle.len() {
+                let candidate = term[..term.len() - needle.len()]
+                    .trim_end_matches('-')
+                    .to_string();
+                if !candidate.is_empty() {
+                    next = Some(candidate);
+                    break;
+                }
+            }
+        }
+        match next {
+            Some(candidate) if candidate != term => term = candidate,
+            _ => break,
+        }
+    }
+
+    // Drop trailing version components such as -1.2.3, -v2, -rc1 or -20260101.
+    while let Some((head, tail)) = term.rsplit_once('-') {
+        if head.is_empty() || !is_version_component(tail) {
+            break;
+        }
+        term = head.to_string();
+    }
+    term
+}
+
+/// Reverse-DNS style ids have at least three dot-separated components and each
+/// component begins with a letter. This keeps names like `foo-1.2.3` from being
+/// mistaken for an id and reduced to `3`.
+fn looks_like_reverse_dns(value: &str) -> bool {
+    let mut components = 0;
+    for part in value.split('.') {
+        if part.is_empty() || !part.chars().next().is_some_and(|ch| ch.is_alphabetic()) {
+            return false;
+        }
+        components += 1;
+    }
+    components >= 3
+}
+
+fn is_version_component(token: &str) -> bool {
+    let token = token.strip_prefix('v').unwrap_or(token);
+    if token.is_empty() {
+        return false;
+    }
+    if token.chars().all(|ch| ch.is_ascii_digit()) {
+        return true;
+    }
+    let prefix: String = token
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphabetic())
+        .collect();
+    let digits: String = token.chars().skip(prefix.len()).collect();
+    !digits.is_empty()
+        && digits.chars().all(|ch| ch.is_ascii_digit())
+        && matches!(
+            prefix.as_str(),
+            "rc" | "alpha" | "beta" | "pre" | "p" | "r" | "build" | "post" | "snapshot"
+        )
+}
+
+fn is_generic_leftover_term(term: &str) -> bool {
+    matches!(
+        term,
+        "client" | "desktop" | "launcher" | "runner" | "wrapper" | "application" | "electron"
+    )
+}
+
+/// Best search term for the Leftovers tab after uninstalling `name`.
+/// Prefer the package id because it usually matches folder names, but fall
+/// back to the display name for generic Flatpak ids such as `com.foo.Client`.
+pub fn leftover_search_query(package: Option<&str>, name: &str) -> String {
+    let package_term = package.map(normalize_leftover_term).unwrap_or_default();
+    let name_term = normalize_leftover_term(name);
+    if package_term.is_empty() {
+        name_term
+    } else if name_term.is_empty() || !is_generic_leftover_term(&package_term) {
+        package_term
+    } else {
+        name_term
+    }
+}
+
 const CORE_PATTERNS: &[&str] = &[
     r"^linux($|-)",
     r"^linux-(image|headers|firmware|modules|api|libc)",
@@ -789,7 +920,7 @@ fn snap_apps() -> Vec<AppEntry> {
     apps
 }
 
-fn appimage_apps(existing: &mut Vec<AppEntry>) -> (Vec<AppEntry>, HashSet<String>) {
+fn appimage_apps(existing: &mut [AppEntry]) -> (Vec<AppEntry>, HashSet<String>) {
     let mut found = Vec::new();
     for directory in appimage_dirs() {
         let Ok(entries) = fs::read_dir(&directory) else {
@@ -929,8 +1060,8 @@ pub fn scan_applications(settings: &Settings) -> ScanResult {
 
     let mut apps = Vec::new();
     apps.extend(desktop_apps);
-    apps.extend(flatpak.drain(..));
-    apps.extend(snap.drain(..));
+    apps.append(&mut flatpak);
+    apps.append(&mut snap);
     apps.extend(appimages);
 
     let mut unique: HashMap<String, AppEntry> = HashMap::new();
@@ -938,7 +1069,7 @@ pub fn scan_applications(settings: &Settings) -> ScanResult {
         unique.entry(app.key.clone()).or_insert(app);
     }
     let mut apps: Vec<AppEntry> = unique.into_values().collect();
-    apps.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    apps.sort_by_key(|left| left.name.to_lowercase());
     mark_local_entries(&mut apps);
 
     result.hidden_protected = apps.iter().filter(|app| app.protected).count();
@@ -1992,5 +2123,34 @@ mod tests {
         restore("XDG_CACHE_HOME", old_cache);
         restore("XDG_STATE_HOME", old_state);
         restore("PATH", old_path);
+    }
+
+    #[test]
+    fn leftover_search_terms_are_normalized() {
+        assert_eq!(
+            leftover_search_query(Some("com.example.App"), "Example App"),
+            "app"
+        );
+        assert_eq!(
+            leftover_search_query(Some("org.gnome.Nautilus"), "Files"),
+            "nautilus"
+        );
+        assert_eq!(leftover_search_query(Some("foo-bin"), "Foo"), "foo");
+        assert_eq!(leftover_search_query(Some("foo-git"), "Foo"), "foo");
+        assert_eq!(leftover_search_query(Some("foo-1.2.3"), "Foo"), "foo");
+        assert_eq!(leftover_search_query(Some("foo.1.2"), "Foo"), "foo");
+        assert_eq!(leftover_search_query(Some("foo:amd64"), "Foo"), "foo");
+        assert_eq!(leftover_search_query(Some("foo_2.0"), "Foo"), "foo");
+        assert_eq!(
+            leftover_search_query(Some("visual-studio-code-bin"), "Visual Studio Code"),
+            "visual-studio-code"
+        );
+        assert_eq!(
+            leftover_search_query(Some("com.spotify.Client"), "Spotify"),
+            "spotify"
+        );
+        assert_eq!(leftover_search_query(None, "Foo Bar"), "foo-bar");
+        assert_eq!(leftover_search_query(None, "Foo 1.2.3"), "foo");
+        assert_eq!(leftover_search_query(None, "com.example.App"), "app");
     }
 }

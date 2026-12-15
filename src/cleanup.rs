@@ -73,7 +73,7 @@ fn cache_targets() -> Vec<CleanupTarget> {
             note: String::new(),
         });
     }
-    targets.sort_by(|left, right| right.size.cmp(&left.size));
+    targets.sort_by_key(|target| std::cmp::Reverse(target.size));
     targets
 }
 

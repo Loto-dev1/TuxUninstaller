@@ -258,7 +258,7 @@ fn autostart_entries() -> Vec<StartupEntry> {
             note: String::new(),
         });
     }
-    result.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+    result.sort_by_key(|left| left.name.to_lowercase());
     result
 }
 

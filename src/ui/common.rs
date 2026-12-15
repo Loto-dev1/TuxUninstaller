@@ -3,7 +3,7 @@
 use eframe::egui;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, RichText, Stroke, TextureHandle};
 
-use crate::app::{ACCENT, DANGER, WARNING};
+use crate::theme::ui_palette;
 
 /// Typeface used for names, headings and buttons.
 pub fn semibold() -> FontFamily {
@@ -14,50 +14,24 @@ pub fn strong_text(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text.into()).size(size).family(semibold())
 }
 
-/// Colours read on a dark page need more light; colours on white paper need
-/// less. This keeps a single accent usable in both themes.
-fn readable(color: Color32, dark: bool) -> Color32 {
-    if dark {
-        color.gamma_multiply(1.28)
-    } else {
-        color.gamma_multiply(0.82)
-    }
-}
-
 pub fn accent_text(ui: &egui::Ui) -> Color32 {
-    readable(ACCENT, ui.visuals().dark_mode)
+    ui_palette(ui).accent_text
 }
 
 pub fn card_fill(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_rgb(25, 27, 31)
-    } else {
-        Color32::WHITE
-    }
+    ui_palette(ui).panel
 }
 
 pub fn card_stroke(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_rgb(41, 44, 50)
-    } else {
-        Color32::from_rgb(230, 226, 219)
-    }
+    ui_palette(ui).border
 }
 
 fn page_fill(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_rgb(17, 18, 21)
-    } else {
-        Color32::from_rgb(246, 244, 240)
-    }
+    ui_palette(ui).canvas
 }
 
 fn weak_text(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        Color32::from_rgb(148, 149, 155)
-    } else {
-        Color32::from_rgb(118, 113, 105)
-    }
+    ui_palette(ui).text_muted
 }
 
 pub fn muted(ui: &egui::Ui) -> Color32 {
@@ -66,13 +40,10 @@ pub fn muted(ui: &egui::Ui) -> Color32 {
 
 /// Surface for contextual selection toolbars that float above a list.
 pub fn action_bar_frame(ui: &egui::Ui) -> egui::Frame {
+    let palette = ui_palette(ui);
     egui::Frame::new()
-        .fill(if ui.visuals().dark_mode {
-            Color32::from_rgb(29, 31, 36)
-        } else {
-            Color32::from_rgb(251, 249, 245)
-        })
-        .stroke(Stroke::new(1.0, card_stroke(ui)))
+        .fill(palette.action_bar)
+        .stroke(Stroke::new(1.0, palette.border))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(14, 10))
 }
@@ -96,12 +67,8 @@ pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         ui.ctx()
             .animate_bool_with_time(response.id.with("card_hover"), response.hovered(), 0.14);
     if hover > 0.01 {
-        let hot = if ui.visuals().dark_mode {
-            Color32::from_rgb(74, 78, 85)
-        } else {
-            Color32::from_rgb(202, 193, 179)
-        };
-        let color = card_stroke(ui).lerp_to_gamma(hot, hover);
+        let palette = ui_palette(ui);
+        let color = card_stroke(ui).lerp_to_gamma(palette.card_hover_border, hover);
         ui.painter().rect_stroke(
             response.rect.shrink(0.5),
             corner,
@@ -113,9 +80,9 @@ pub fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
-    let dark = ui.visuals().dark_mode;
+    let palette = ui_palette(ui);
     egui::Frame::new()
-        .fill(color.gamma_multiply(if dark { 0.20 } else { 0.10 }))
+        .fill(color.gamma_multiply(if palette.dark { 0.20 } else { 0.10 }))
         .corner_radius(CornerRadius::same(5))
         .inner_margin(Margin::symmetric(6, 2))
         .show(ui, |ui| {
@@ -123,7 +90,7 @@ pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32) {
                 RichText::new(text)
                     .size(10.0)
                     .family(semibold())
-                    .color(readable(color, dark)),
+                    .color(color),
             );
         });
 }
@@ -163,15 +130,10 @@ pub fn section_title(ui: &mut egui::Ui, title: &str, description: &str) {
 }
 
 fn banner(ui: &mut egui::Ui, text: &str, accent: Color32) {
-    let dark = ui.visuals().dark_mode;
-    let fill = if dark {
-        Color32::from_rgb(25, 27, 31)
-    } else {
-        Color32::from_rgb(252, 250, 246)
-    };
+    let palette = ui_palette(ui);
     egui::Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1.0, card_stroke(ui)))
+        .fill(palette.banner_fill)
+        .stroke(Stroke::new(1.0, palette.border))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(14, 11))
         .show(ui, |ui| {
@@ -180,29 +142,25 @@ fn banner(ui: &mut egui::Ui, text: &str, accent: Color32) {
                 let (bar, _) = ui.allocate_exact_size(egui::vec2(3.0, 17.0), egui::Sense::hover());
                 ui.painter().rect_filled(bar, CornerRadius::same(2), accent);
                 ui.add_space(5.0);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(text)
-                            .size(12.5)
-                            .color(ui.visuals().text_color()),
-                    )
-                    .wrap(),
-                );
+                ui.add(egui::Label::new(RichText::new(text).size(12.5).color(palette.text)).wrap());
             });
         });
     ui.add_space(10.0);
 }
 
 pub fn note(ui: &mut egui::Ui, text: &str) {
-    banner(ui, text, ACCENT);
+    let accent = ui_palette(ui).accent;
+    banner(ui, text, accent);
 }
 
 pub fn warning_banner(ui: &mut egui::Ui, text: &str) {
-    banner(ui, text, WARNING);
+    let warning = ui_palette(ui).warning;
+    banner(ui, text, warning);
 }
 
 pub fn error_banner(ui: &mut egui::Ui, text: &str) {
-    banner(ui, text, DANGER);
+    let danger = ui_palette(ui).danger;
+    banner(ui, text, danger);
 }
 
 pub fn loading(ui: &mut egui::Ui, text: &str) {
@@ -229,7 +187,41 @@ pub fn empty_state(ui: &mut egui::Ui, logo: Option<&TextureHandle>, title: &str,
     ui.add_space(56.0);
 }
 
-pub fn search_box(ui: &mut egui::Ui, value: &mut String, hint: &str, width: f32) {
+/// A small keycap that makes the Ctrl+F shortcut discoverable without adding
+/// another interactive widget to the search field.
+fn key_hint(ui: &mut egui::Ui, text: &str) {
+    let font = FontId::new(9.5, FontFamily::Monospace);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, weak_text(ui));
+    let size = egui::vec2((galley.size().x + 12.0).ceil(), 18.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let fill = ui_palette(ui).elevated;
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(4),
+        fill,
+        Stroke::new(1.0, card_stroke(ui)),
+        egui::StrokeKind::Inside,
+    );
+    let position = rect.center() - galley.size() * 0.5;
+    ui.painter().galley(position, galley, weak_text(ui));
+}
+
+pub fn search_box(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    focus: bool,
+) {
+    // Keep the text area and the shortcut hint inside roughly the requested
+    // width, while still leaving enough room for the placeholder.
+    let edit_width = (width - 52.0).max(140.0);
+    if focus {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
     let mut inner_response = None;
     let frame = egui::Frame::new()
         .fill(card_fill(ui))
@@ -248,12 +240,31 @@ pub fn search_box(ui: &mut egui::Ui, value: &mut String, hint: &str, width: f32)
                     stroke,
                 );
                 let edit = egui::TextEdit::singleline(value)
+                    .id(id)
                     .hint_text(hint)
                     .frame(egui::Frame::NONE)
-                    .desired_width(width);
+                    .desired_width(edit_width);
                 inner_response = Some(ui.add(edit));
+                ui.add_space(1.0);
+                key_hint(ui, "Ctrl+F");
             });
         });
+
+    if focus {
+        if let Some(response) = &inner_response {
+            // Focus was requested above so the field handles keyboard input in
+            // this frame. Select all existing text for an easy replacement.
+            let mut state = egui::widgets::text_edit::TextEditState::load(ui.ctx(), response.id)
+                .unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::select_all_str(
+                    value.as_str(),
+                )));
+            state.store(ui.ctx(), response.id);
+            ui.ctx().request_repaint();
+        }
+    }
 
     let response = frame.response;
     let hover =
@@ -265,14 +276,10 @@ pub fn search_box(ui: &mut egui::Ui, value: &mut String, hint: &str, width: f32)
     let focus = ui
         .ctx()
         .animate_bool_with_time(response.id.with("search_focus"), focused, 0.12);
-
+    let palette = ui_palette(ui);
     let base = card_stroke(ui);
-    let hover_color = if ui.visuals().dark_mode {
-        Color32::from_rgb(72, 76, 84)
-    } else {
-        Color32::from_rgb(204, 197, 186)
-    };
-    let ring = ACCENT.gamma_multiply(0.62);
+    let hover_color = palette.border_strong;
+    let ring = palette.accent.gamma_multiply(0.72);
     let color = base
         .lerp_to_gamma(hover_color, hover)
         .lerp_to_gamma(ring, focus);
@@ -295,7 +302,8 @@ pub fn segmented<T: Copy + PartialEq>(
     if options.is_empty() {
         return None;
     }
-    let dark = ui.visuals().dark_mode;
+    let palette = ui_palette(ui);
+    let dark = palette.dark;
     let normal = FontId::new(11.5, FontFamily::Proportional);
     let selected_font = FontId::new(11.5, semibold());
     let padding = 10.0;
@@ -327,13 +335,8 @@ pub fn segmented<T: Copy + PartialEq>(
         egui::Sense::hover(),
     );
 
-    let track_fill = if dark {
-        Color32::from_rgb(31, 33, 38)
-    } else {
-        Color32::from_rgb(234, 230, 222)
-    };
     ui.painter()
-        .rect_filled(group_rect, CornerRadius::same(9), track_fill);
+        .rect_filled(group_rect, CornerRadius::same(9), palette.track);
 
     let mut picked = None;
     let mut x = group_rect.left() + outer_pad;
@@ -356,8 +359,8 @@ pub fn segmented<T: Copy + PartialEq>(
             ui.painter().rect(
                 rect,
                 CornerRadius::same(7),
-                card_fill(ui),
-                Stroke::new(1.0, card_stroke(ui)),
+                palette.panel,
+                Stroke::new(1.0, palette.border),
                 egui::StrokeKind::Inside,
             );
         } else if hover > 0.01 {
@@ -368,10 +371,8 @@ pub fn segmented<T: Copy + PartialEq>(
             };
             ui.painter().rect_filled(rect, CornerRadius::same(7), tint);
         }
-        let text_color = if selected {
-            ui.visuals().strong_text_color()
-        } else if hover > 0.5 {
-            ui.visuals().text_color()
+        let text_color = if selected || hover > 0.5 {
+            palette.text
         } else {
             weak_text(ui)
         };
@@ -389,7 +390,7 @@ pub fn segmented<T: Copy + PartialEq>(
             ui.painter().rect_stroke(
                 rect.shrink(1.0),
                 CornerRadius::same(7),
-                Stroke::new(1.0, ACCENT.gamma_multiply(0.55 * focus)),
+                Stroke::new(1.0, palette.accent.gamma_multiply(0.75 * focus)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -488,10 +489,11 @@ fn painted_button(
     ui.painter().galley(text_pos, galley, color);
     if focus > 0.01 {
         // Keyboard users need to see which control will react to Enter/Space.
+        let accent = ui_palette(ui).accent;
         ui.painter().rect_stroke(
             rect.expand(2.0),
             CornerRadius::same(10),
-            Stroke::new(1.2, ACCENT.gamma_multiply(0.55 * focus)),
+            Stroke::new(1.2, accent.gamma_multiply(0.75 * focus)),
             egui::StrokeKind::Middle,
         );
     }
@@ -502,22 +504,7 @@ fn painted_button(
 /// Primary actions use ink instead of the accent. It keeps the screen calm and
 /// lets the accent stay reserved for state and selection.
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let dark = ui.visuals().dark_mode;
-    let base_fill = if dark {
-        Color32::from_rgb(238, 236, 231)
-    } else {
-        Color32::from_rgb(28, 29, 33)
-    };
-    let hover_fill = if dark {
-        Color32::WHITE
-    } else {
-        Color32::from_rgb(48, 51, 58)
-    };
-    let color = if dark {
-        Color32::from_rgb(20, 21, 24)
-    } else {
-        Color32::WHITE
-    };
+    let palette = ui_palette(ui);
     painted_button(
         ui,
         text,
@@ -525,21 +512,23 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         32.0,
         14.0,
         ButtonColors {
-            fill: base_fill,
-            hover_fill,
+            fill: palette.primary_button,
+            hover_fill: palette.primary_button_hover,
             stroke: Color32::TRANSPARENT,
             hover_stroke: Color32::TRANSPARENT,
-            text: color,
-            hover_text: color,
+            text: palette.primary_button_text,
+            hover_text: palette.primary_button_text,
         },
     )
 }
 
 /// Muted, outlined call to action used for destructive row actions.
 pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let dark = ui.visuals().dark_mode;
-    let text_color = readable(DANGER, dark);
-    let hover_fill = DANGER.gamma_multiply(if dark { 0.16 } else { 0.08 });
+    let palette = ui_palette(ui);
+    let text_color = palette.danger;
+    let hover_fill = palette
+        .danger
+        .gamma_multiply(if palette.dark { 0.16 } else { 0.08 });
     painted_button(
         ui,
         text,
@@ -549,8 +538,8 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         ButtonColors {
             fill: Color32::TRANSPARENT,
             hover_fill,
-            stroke: DANGER.gamma_multiply(0.42),
-            hover_stroke: DANGER.gamma_multiply(0.78),
+            stroke: palette.danger.gamma_multiply(0.42),
+            hover_stroke: palette.danger.gamma_multiply(0.78),
             text: text_color,
             hover_text: text_color,
         },
@@ -559,6 +548,7 @@ pub fn danger_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 /// Solid red button for the final confirmation step in dialogs.
 pub fn destructive_confirm_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let palette = ui_palette(ui);
     painted_button(
         ui,
         text,
@@ -566,18 +556,18 @@ pub fn destructive_confirm_button(ui: &mut egui::Ui, text: &str) -> egui::Respon
         32.0,
         14.0,
         ButtonColors {
-            fill: DANGER.gamma_multiply(0.92),
-            hover_fill: DANGER,
+            fill: palette.danger,
+            hover_fill: palette.danger_hover,
             stroke: Color32::TRANSPARENT,
             hover_stroke: Color32::TRANSPARENT,
-            text: Color32::WHITE,
-            hover_text: Color32::WHITE,
+            text: palette.on_danger,
+            hover_text: palette.on_danger,
         },
     )
 }
 
 pub fn subtle_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let dark = ui.visuals().dark_mode;
+    let palette = ui_palette(ui);
     painted_button(
         ui,
         text,
@@ -586,17 +576,23 @@ pub fn subtle_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
         10.0,
         ButtonColors {
             fill: Color32::TRANSPARENT,
-            hover_fill: if dark {
-                Color32::from_white_alpha(9)
-            } else {
-                Color32::from_black_alpha(6)
-            },
+            hover_fill: palette.elevated,
             stroke: Color32::TRANSPARENT,
             hover_stroke: Color32::TRANSPARENT,
-            text: ui.visuals().text_color(),
-            hover_text: ui.visuals().strong_text_color(),
+            text: palette.text,
+            hover_text: palette.text,
         },
     )
+}
+
+/// Accent-coloured text link with a pointer cursor. The caller handles the
+/// actual open action so links work without egui's optional browser feature.
+pub fn link(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let color = accent_text(ui);
+    ui.add(
+        egui::Label::new(RichText::new(text).size(12.0).color(color)).sense(egui::Sense::click()),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A compact square selection control used by the cache and leftover lists.
@@ -609,29 +605,24 @@ pub fn check_box(ui: &mut egui::Ui, checked: bool) -> bool {
         response.hovered(),
         0.12,
     );
+    let palette = ui_palette(ui);
     if checked {
-        let fill = ACCENT.lerp_to_gamma(ACCENT.gamma_multiply(1.10), hover);
+        let fill = palette.accent.lerp_to_gamma(palette.accent_hover, hover);
         ui.painter().rect_filled(rect, radius, fill);
         let points = vec![
             egui::pos2(rect.left() + 4.3, rect.center().y - 0.2),
             egui::pos2(rect.center().x - 0.6, rect.bottom() - 4.4),
             egui::pos2(rect.right() - 3.7, rect.top() + 4.6),
         ];
-        ui.painter()
-            .add(egui::Shape::line(points, Stroke::new(1.8, Color32::WHITE)));
+        ui.painter().add(egui::Shape::line(
+            points,
+            Stroke::new(1.8, palette.on_accent),
+        ));
     } else {
-        let base = if ui.visuals().dark_mode {
-            Color32::from_rgb(80, 84, 92)
-        } else {
-            Color32::from_rgb(196, 190, 180)
-        };
-        let hot = if ui.visuals().dark_mode {
-            Color32::from_rgb(118, 122, 130)
-        } else {
-            Color32::from_rgb(156, 149, 138)
-        };
-        let border = base.lerp_to_gamma(hot, hover);
-        let tint = if ui.visuals().dark_mode {
+        let border = palette
+            .checkbox_border
+            .lerp_to_gamma(palette.checkbox_border_hover, hover);
+        let tint = if palette.dark {
             Color32::from_white_alpha((6.0 * hover) as u8)
         } else {
             Color32::from_black_alpha((4.0 * hover) as u8)
@@ -654,7 +645,7 @@ pub fn check_box(ui: &mut egui::Ui, checked: bool) -> bool {
 /// A sliding switch for settings rows. The knob eases between positions so
 /// toggling feels physical rather than instant.
 pub fn switch(ui: &mut egui::Ui, checked: bool) -> bool {
-    let dark = ui.visuals().dark_mode;
+    let palette = ui_palette(ui);
     let id = ui.next_auto_id();
     let t = ui.ctx().animate_bool_with_time(id, checked, 0.13);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(38.0, 21.0), egui::Sense::click());
@@ -662,17 +653,10 @@ pub fn switch(ui: &mut egui::Ui, checked: bool) -> bool {
     let hover = ui
         .ctx()
         .animate_bool_with_time(id.with("switch_hover"), response.hovered(), 0.12);
-    let off = if dark {
-        Color32::from_rgb(58, 62, 69)
-    } else {
-        Color32::from_rgb(211, 205, 196)
-    };
-    let off_hover = if dark {
-        Color32::from_rgb(72, 76, 84)
-    } else {
-        Color32::from_rgb(198, 191, 181)
-    };
-    let track = off.lerp_to_gamma(off_hover, hover).lerp_to_gamma(ACCENT, t);
+    let track = palette
+        .switch_off
+        .lerp_to_gamma(palette.switch_off_hover, hover)
+        .lerp_to_gamma(palette.accent, t);
     ui.painter()
         .rect_filled(rect, CornerRadius::same(11), track);
     if hover > 0.01 {
@@ -681,19 +665,21 @@ pub fn switch(ui: &mut egui::Ui, checked: bool) -> bool {
             CornerRadius::same(13),
             Stroke::new(
                 1.0,
-                ACCENT.gamma_multiply(if dark { 0.42 * hover } else { 0.30 * hover }),
+                palette.accent.gamma_multiply(if palette.dark {
+                    0.50 * hover
+                } else {
+                    0.30 * hover
+                }),
             ),
             egui::StrokeKind::Middle,
         );
     }
     let knob_x = egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t);
-    let knob = if dark {
-        Color32::from_rgb(244, 242, 237)
-    } else {
-        Color32::WHITE
-    };
-    ui.painter()
-        .circle_filled(egui::pos2(knob_x, rect.center().y), 8.0 + 0.4 * hover, knob);
+    ui.painter().circle_filled(
+        egui::pos2(knob_x, rect.center().y),
+        8.0 + 0.4 * hover,
+        palette.switch_knob,
+    );
     if t > 0.02 || hover > 0.02 {
         ui.ctx().request_repaint();
     }
@@ -743,17 +729,53 @@ pub fn icon_tile(ui: &mut egui::Ui, texture: Option<&TextureHandle>, name: &str,
     }
 }
 
-pub fn source_color(source: crate::packages::Source) -> Color32 {
+pub fn source_color(ui: &egui::Ui, source: crate::packages::Source) -> Color32 {
     use crate::packages::Source;
+    let palette = ui_palette(ui);
     match source {
-        Source::System => Color32::from_rgb(126, 132, 140),
-        Source::Flatpak => Color32::from_rgb(74, 132, 196),
-        Source::Snap => Color32::from_rgb(148, 94, 176),
-        Source::AppImage => ACCENT,
-        Source::Local => Color32::from_rgb(176, 110, 62),
+        Source::System => palette.neutral,
+        Source::Flatpak => palette.info,
+        Source::Snap => palette.violet,
+        Source::AppImage => palette.accent,
+        Source::Local => palette.warning,
     }
 }
 
 pub fn page_background(ui: &egui::Ui) -> Color32 {
     page_fill(ui)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_frame(ctx: &egui::Context, value: &mut String, id: egui::Id, focus: bool) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            search_box(ui, id, value, "Search", 320.0, focus);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn search_box_focuses_and_selects_existing_text() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("search-box-test");
+        let mut value = "alpha".to_string();
+
+        run_frame(&ctx, &mut value, id, true);
+        run_frame(&ctx, &mut value, id, false);
+
+        assert!(ctx.memory(|memory| memory.has_focus(id)));
+        let state = egui::widgets::text_edit::TextEditState::load(&ctx, id).expect("text state");
+        let range = state.cursor.char_range().expect("selected range");
+        assert_eq!(range.primary.index, egui::text::CharIndex(5));
+        assert_eq!(range.secondary.index, egui::text::CharIndex(0));
+    }
 }

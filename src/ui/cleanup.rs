@@ -1,11 +1,12 @@
 //! Cleanup page.
 
 use eframe::egui;
-use egui::{Align, Color32, Layout};
+use egui::{Align, Layout};
 
 use crate::app::{PendingAction, TuxApp};
 use crate::cleanup::CleanupKind;
 use crate::cleanup::{cleanup_summary, CleanupTarget};
+use crate::theme::ui_palette;
 use crate::ui::common::{
     action_bar_frame, card, check_box, danger_button, dim, empty_state, error_banner, icon_tile,
     loading, note, pill, primary_button, small, strong_text, subtle_button, tag,
@@ -127,6 +128,7 @@ fn cleanup_card(
 ) -> Option<bool> {
     let mut value = None;
     card(ui, |ui| {
+        let colors = ui_palette(ui);
         ui.horizontal(|ui| {
             let next = check_box(ui, checked);
             if next != checked {
@@ -142,13 +144,13 @@ fn cleanup_card(
                         ui,
                         &target.category,
                         if target.category == "System caches" {
-                            Color32::from_rgb(176, 124, 48)
+                            colors.warning
                         } else {
-                            Color32::from_rgb(88, 124, 168)
+                            colors.info
                         },
                     );
                     if target.requires_root {
-                        pill(ui, "Admin", Color32::from_rgb(160, 130, 220));
+                        pill(ui, "Admin", colors.violet);
                     }
                 });
                 dim(ui, cleanup_summary(target));

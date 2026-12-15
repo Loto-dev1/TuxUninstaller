@@ -1,10 +1,11 @@
 //! Startup page.
 
 use eframe::egui;
-use egui::{Align, Color32, Layout};
+use egui::{Align, Layout};
 
-use crate::app::{PendingAction, StartupFilter, TuxApp, SUCCESS};
+use crate::app::{Page, PendingAction, StartupFilter, TuxApp};
 use crate::startup::{StartupEntry, StartupKind};
+use crate::theme::ui_palette;
 use crate::ui::common::{
     card, danger_button, dim, empty_state, error_banner, icon_tile, loading, note, pill,
     primary_button, search_box, segmented, small, strong_text, subtle_button, tag,
@@ -29,12 +30,15 @@ impl TuxApp {
             .map(|(index, _)| index)
             .collect();
 
+        let search_focus = self.take_search_focus(Page::Startup);
         ui.horizontal(|ui| {
             search_box(
                 ui,
+                Page::Startup.search_id(),
                 &mut self.startup.query,
                 "Search startup entries...",
                 300.0,
+                search_focus,
             );
             ui.add_space(2.0);
             let options = StartupFilter::ALL.map(|value| (value, value.label()));
@@ -133,6 +137,7 @@ fn startup_card(
     let mut toggle = false;
     let mut delete = false;
     card(ui, |ui| {
+        let colors = ui_palette(ui);
         ui.horizontal(|ui| {
             icon_tile(ui, texture, &entry.name, 38.0);
             ui.add_space(2.0);
@@ -152,12 +157,12 @@ fn startup_card(
                             },
                             entry.scope.label()
                         ),
-                        Color32::from_rgb(112, 122, 136),
+                        colors.info,
                     );
                     if entry.enabled {
-                        pill(ui, "Enabled", SUCCESS);
+                        pill(ui, "Enabled", colors.success);
                     } else {
-                        pill(ui, "Disabled", Color32::from_rgb(136, 132, 124));
+                        pill(ui, "Disabled", colors.neutral);
                     }
                 });
                 if !entry.description.is_empty() {

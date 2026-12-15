@@ -1,4 +1,5 @@
 mod app;
+mod app_updates;
 mod cleanup;
 mod detect;
 mod extensions;
@@ -8,6 +9,7 @@ mod packages;
 mod settings;
 mod sound;
 mod startup;
+mod theme;
 mod ui;
 mod updates;
 mod util;

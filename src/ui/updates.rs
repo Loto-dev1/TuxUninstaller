@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 
 use eframe::egui;
-use egui::{Align, Color32, Layout};
+use egui::{Align, Layout};
 
-use crate::app::{PendingAction, TuxApp, ACCENT};
+use crate::app::{PendingAction, TuxApp};
 use crate::settings::pretty_time;
+use crate::theme::ui_palette;
 use crate::ui::common::{
     card, dim, empty_state, error_banner, loading, note, primary_button, strong_text,
     subtle_button, tag, warning_banner,
@@ -100,21 +101,22 @@ fn display_source(source: &str) -> String {
 
 fn update_card(ui: &mut egui::Ui, entry: &UpdateEntry) {
     card(ui, |ui| {
+        let colors = ui_palette(ui);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(strong_text(&entry.name, 14.0));
                     if !entry.repo.is_empty() {
-                        tag(ui, &entry.repo, Color32::from_rgb(120, 138, 158));
+                        tag(ui, &entry.repo, colors.info);
                     }
                     if !entry.installation.is_empty() {
                         tag(
                             ui,
                             &entry.installation,
                             if entry.installation == "system" {
-                                ACCENT
+                                colors.accent
                             } else {
-                                Color32::from_rgb(88, 124, 168)
+                                colors.info
                             },
                         );
                     }
